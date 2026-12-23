@@ -159,8 +159,9 @@ public struct GitHubClient: GitHub {
             return try await fetchPullRequestDetail(id)
         }
 
-        let comments: [CommentDTO] = try await paginated("repos/\(id.repository)/issues/\(id.number)/comments")
-        let timeline = try await paginatedTimeline(repository: id.repository, number: id.number)
+        async let commentsTask: [CommentDTO] = paginated("repos/\(id.repository)/issues/\(id.number)/comments")
+        async let linkedTask = linkedItems(id)
+        let (comments, linked) = try await (commentsTask, linkedTask)
         return WorkItemDetail(
             id: id,
             kind: .issue,
@@ -173,15 +174,8 @@ public struct GitHubClient: GitHub {
             labels: issue.labels.map { WorkItemLabel(name: $0.name, color: $0.color) },
             assignees: (issue.assignees ?? []).compactMap { $0.login.map(WorkItemPerson.init(login:)) },
             milestone: issue.milestone?.title,
-            linkedItems: linkedItems(from: timeline, excluding: id),
-            comments: comments.map { comment in
-                WorkItemComment(
-                    id: String(comment.id),
-                    author: comment.user?.login ?? "unknown",
-                    body: comment.body ?? "",
-                    createdAt: comment.createdAt
-                )
-            },
+            linkedItems: linked,
+            comments: comments.map(\.comment),
             url: issue.htmlUrl ?? ""
         )
     }
@@ -189,22 +183,24 @@ public struct GitHubClient: GitHub {
     private func fetchPullRequestDetail(_ id: WorkItemID) async throws -> WorkItemDetail {
         let pull = try await fetchJSON(PullDetailDTO.self, path: "repos/\(id.repository)/pulls/\(id.number)")
         async let commentsTask: [CommentDTO] = paginated("repos/\(id.repository)/issues/\(id.number)/comments")
-        async let timelineTask = paginatedTimeline(repository: id.repository, number: id.number)
+        async let linkedTask = linkedItems(id)
+        async let reviewCommentsTask: [ReviewCommentDTO] = paginated("repos/\(id.repository)/pulls/\(id.number)/comments")
         async let reviewsTask: [ReviewDTO] = paginated("repos/\(id.repository)/pulls/\(id.number)/reviews")
         async let commitsTask: [CommitDTO] = paginated("repos/\(id.repository)/pulls/\(id.number)/commits")
         async let filesTask: [FileDTO] = paginated("repos/\(id.repository)/pulls/\(id.number)/files")
 
-        let (checkRuns, combinedStatus): (CheckRunsDTO?, CombinedStatusDTO?)
+        var checks: [WorkItemCheck] = []
         if let headSHA = pull.head.sha, !headSHA.isEmpty {
-            (checkRuns, combinedStatus) = try await fetchCI(repository: id.repository, sha: headSHA)
-        } else {
-            (checkRuns, combinedStatus) = (nil, nil)
+            checks = try await fetchChecks(repository: id.repository, sha: headSHA)
         }
-        let comments = try await commentsTask
-        let timeline = try await timelineTask
+        let linked = try await linkedTask
         let reviews = try await reviewsTask
         let commits = try await commitsTask
         let files = try await filesTask
+        // GitHub shows review texts and code comments in the same conversation as ordinary comments.
+        let comments = try await (
+            commentsTask.map(\.comment) + reviews.compactMap(\.comment) + reviewCommentsTask.map(\.comment)
+        ).sorted { $0.createdAt < $1.createdAt }
 
         let state: WorkItemState
         if pull.mergedAt != nil || pull.merged == true {
@@ -225,19 +221,12 @@ public struct GitHubClient: GitHub {
             labels: pull.labels.map { WorkItemLabel(name: $0.name, color: $0.color) },
             assignees: (pull.assignees ?? []).compactMap { $0.login.map(WorkItemPerson.init(login:)) },
             milestone: pull.milestone?.title,
-            linkedItems: linkedItems(from: timeline, excluding: id),
-            comments: comments.map { comment in
-                WorkItemComment(
-                    id: String(comment.id),
-                    author: comment.user?.login ?? "unknown",
-                    body: comment.body ?? "",
-                    createdAt: comment.createdAt
-                )
-            },
+            linkedItems: linked,
+            comments: comments,
             sourceBranch: pull.head.ref,
             targetBranch: pull.base.ref,
             url: pull.htmlUrl ?? "",
-            ciStatus: ciStatus(checkRuns: checkRuns, combinedStatus: combinedStatus),
+            checks: checks,
             reviewers: reviewers(
                 from: pull.requestedReviewers ?? [],
                 reviews: reviews,
@@ -262,28 +251,28 @@ public struct GitHubClient: GitHub {
         )
     }
 
-    private func fetchCI(repository: String, sha: String) async throws -> (CheckRunsDTO?, CombinedStatusDTO?) {
-        let checkRuns = try? await fetchJSON(CheckRunsDTO.self, path: "repos/\(repository)/commits/\(sha)/check-runs")
-        let status = try? await fetchJSON(CombinedStatusDTO.self, path: "repos/\(repository)/commits/\(sha)/status")
-        return (checkRuns, status)
+    private func fetchChecks(repository: String, sha: String) async throws -> [WorkItemCheck] {
+        async let runsTask = fetchJSON(CheckRunsDTO.self, path: "repos/\(repository)/commits/\(sha)/check-runs?per_page=100")
+        async let statusTask = fetchJSON(CombinedStatusDTO.self, path: "repos/\(repository)/commits/\(sha)/status?per_page=100")
+        let (runs, combined) = try await (runsTask, statusTask)
+        return runs.checkRuns.map { run in
+            WorkItemCheck(name: run.name, status: Self.status(of: run), url: run.htmlUrl)
+        } + combined.statuses.map { status in
+            WorkItemCheck(name: status.context, status: Self.status(of: status.state), url: status.targetUrl)
+        }
     }
 
-    private func ciStatus(checkRuns: CheckRunsDTO?, combinedStatus: CombinedStatusDTO?) -> WorkItemCIStatus {
-        let runs = checkRuns?.checkRuns ?? []
-        let combined = combinedStatus.flatMap { ($0.totalCount ?? 0) > 0 ? $0.state : nil }
-        guard !runs.isEmpty || combined != nil else { return .none }
+    private static func status(of run: CheckRunDTO) -> WorkItemCIStatus {
+        guard run.status == "completed" else { return .running }
+        return ["success", "neutral", "skipped"].contains(run.conclusion ?? "") ? .passed : .failed
+    }
 
-        let failedConclusions: Set<String> = [
-            "failure", "timed_out", "cancelled", "action_required", "startup_failure", "error",
-        ]
-        if runs.contains(where: { run in run.conclusion.map(failedConclusions.contains) ?? false })
-            || combined == "failure" || combined == "error" {
-            return .failed
+    private static func status(of state: String) -> WorkItemCIStatus {
+        switch state {
+        case "success": return .passed
+        case "pending": return .running
+        default: return .failed
         }
-        if runs.contains(where: { $0.status != "completed" }) || combined == "pending" {
-            return .running
-        }
-        return .passed
     }
 
     private func reviewers(from requested: [LoginUser], reviews: [ReviewDTO], author: String?) -> [WorkItemReviewer] {
@@ -322,36 +311,37 @@ public struct GitHubClient: GitHub {
         }
     }
 
-    private func linkedItems(from timeline: [TimelineDTO], excluding id: WorkItemID) -> [WorkItemReference] {
-        var seen: Set<String> = []
-        var items: [WorkItemReference] = []
-        for event in timeline where event.event == "cross-referenced" {
-            guard let source = event.source?.issue else { continue }
-            let repository = repositoryName(from: source.repositoryUrl)
-                ?? repositoryName(from: source.htmlUrl)
-                ?? id.repository
-            let reference = WorkItemReference(repository: repository, number: source.number, title: source.title)
-            if reference.repository.caseInsensitiveCompare(id.repository) == .orderedSame && source.number == id.number {
-                continue
+    /// The items GitHub shows as linked: the issues a pull request closes, or the pull requests that close an issue.
+    private func linkedItems(_ id: WorkItemID) async throws -> [WorkItemReference] {
+        let nodes = "nodes { number title repository { nameWithOwner } }"
+        let query = """
+        query($owner: String!, $name: String!, $number: Int!) {
+          repository(owner: $owner, name: $name) {
+            issueOrPullRequest(number: $number) {
+              ... on Issue { linked: closedByPullRequestsReferences(first: 50, includeClosedPrs: true) { \(nodes) } }
+              ... on PullRequest { linked: closingIssuesReferences(first: 50) { \(nodes) } }
             }
-            if seen.insert(reference.id).inserted {
-                items.append(reference)
-            }
+          }
         }
-        return items
-    }
-
-    private func repositoryName(from url: String?) -> String? {
-        guard let url, let parsed = URL(string: url) else { return nil }
-        let components = parsed.pathComponents.filter { $0 != "/" }
-        guard components.count >= 2 else { return nil }
-        return "\(components[components.count - 2])/\(components[components.count - 1])"
+        """
+        let parts = id.repository.split(separator: "/").map(String.init)
+        guard parts.count == 2 else { return [] }
+        let data = try await api([
+            "graphql", "-f", "query=\(query)", "-f", "owner=\(parts[0])", "-f", "name=\(parts[1])", "-F", "number=\(id.number)",
+        ])
+        let response = try decode(LinkedItemsDTO.self, from: data)
+        return (response.data.repository?.issueOrPullRequest?.linked?.nodes ?? []).map {
+            WorkItemReference(repository: $0.repository.nameWithOwner, number: $0.number, title: $0.title)
+        }
     }
 
     // MARK: - HTTP through gh
 
     private func fetchJSON<T: Decodable>(_ type: T.Type, path: String) async throws -> T {
-        let data = try await api(path)
+        try decode(type, from: await api([path]))
+    }
+
+    private func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
         do {
             return try Self.decoder().decode(type, from: data)
         } catch {
@@ -373,15 +363,11 @@ public struct GitHubClient: GitHub {
         return results
     }
 
-    private func paginatedTimeline(repository: String, number: Int) async throws -> [TimelineDTO] {
-        try await paginated("repos/\(repository)/issues/\(number)/timeline")
-    }
-
-    private func api(_ path: String) async throws -> Data {
+    private func api(_ arguments: [String]) async throws -> Data {
         guard let executable = await locateExecutable() else {
             throw GitHubAPIError.notInstalled
         }
-        let result = await ProcessRunner.run(executable, ["api", "-i", path])
+        let result = await ProcessRunner.run(executable, ["api", "-i"] + arguments)
         let response = Self.parseHTTPResponse(result.standardOutput)
 
         if let response, (200..<300).contains(response.status) {
@@ -566,28 +552,58 @@ private struct CommentDTO: Decodable {
     let user: LoginUser?
     let body: String?
     let createdAt: Date
+
+    var comment: WorkItemComment {
+        WorkItemComment(id: String(id), author: user?.login ?? "unknown", body: body ?? "", createdAt: createdAt)
+    }
 }
 
-private struct TimelineSourceIssue: Decodable {
-    let number: Int
-    let title: String?
-    let repositoryUrl: String?
-    let htmlUrl: String?
+/// A comment on a line of a pull request's diff.
+private struct ReviewCommentDTO: Decodable {
+    let id: Int
+    let user: LoginUser?
+    let body: String
+    let createdAt: Date
+    let path: String
+    let line: Int?
+
+    var comment: WorkItemComment {
+        WorkItemComment(
+            id: "code-\(id)",
+            author: user?.login ?? "unknown",
+            body: body,
+            createdAt: createdAt,
+            location: line.map { "\(path):\($0)" } ?? path
+        )
+    }
 }
 
-private struct TimelineSource: Decodable {
-    let issue: TimelineSourceIssue?
-}
-
-private struct TimelineDTO: Decodable {
-    let event: String?
-    let source: TimelineSource?
+private struct LinkedItemsDTO: Decodable {
+    struct Payload: Decodable { let repository: Repository? }
+    struct Repository: Decodable { let issueOrPullRequest: Item? }
+    struct Item: Decodable { let linked: Connection? }
+    struct Connection: Decodable { let nodes: [Node] }
+    struct Node: Decodable {
+        struct Owner: Decodable { let nameWithOwner: String }
+        let number: Int
+        let title: String
+        let repository: Owner
+    }
+    let data: Payload
 }
 
 private struct ReviewDTO: Decodable {
+    let id: Int
     let user: LoginUser?
     let state: String
+    let body: String?
     let submittedAt: Date?
+
+    /// The text written with the review, if any.
+    var comment: WorkItemComment? {
+        guard let body, !body.isEmpty, let submittedAt else { return nil }
+        return WorkItemComment(id: "review-\(id)", author: user?.login ?? "unknown", body: body, createdAt: submittedAt)
+    }
 }
 
 private struct CommitAuthorDTO: Decodable {
@@ -615,16 +631,21 @@ private struct FileDTO: Decodable {
 }
 
 private struct CheckRunDTO: Decodable {
+    let name: String
     let status: String
     let conclusion: String?
+    let htmlUrl: String?
 }
 
 private struct CheckRunsDTO: Decodable {
-    let totalCount: Int?
-    let checkRuns: [CheckRunDTO]?
+    let checkRuns: [CheckRunDTO]
 }
 
 private struct CombinedStatusDTO: Decodable {
-    let state: String
-    let totalCount: Int?
+    struct Status: Decodable {
+        let context: String
+        let state: String
+        let targetUrl: String?
+    }
+    let statuses: [Status]
 }

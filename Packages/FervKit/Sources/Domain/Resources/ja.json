@@ -288,5 +288,14 @@
  "Refresh": "更新",
  "Offline": "オフライン",
  "{{count}} cached items": "キャッシュ済み {{count}}件",
- "No cached items yet.": "キャッシュされたアイテムはまだありません。"
+ "No cached items yet.": "キャッシュされたアイテムはまだありません。",
+ "Open on GitHub": "GitHub で開く",
+ "No description provided.": "説明はありません。",
+ "CI — {{summary}}": "CI — {{summary}}",
+ "Linked Pull Requests": "関連するプルリクエスト",
+ "Show diff": "差分を表示",
+ "GitHub does not provide this diff.": "この差分は GitHub から取得できません。",
+ "This item could not be loaded.": "この項目を読み込めませんでした。",
+ "Approved": "承認済み",
+ "Awaiting review": "レビュー待ち"
 }

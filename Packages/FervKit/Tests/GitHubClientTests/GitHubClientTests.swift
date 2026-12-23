@@ -389,16 +389,13 @@ private func makeFixtureClient(
     let comments = """
     [{"id":99,"user":{"login":"carol"},"body":"Looks good","created_at":"2026-12-21T11:00:00Z"}]
     """
-    let timeline = """
-    [
-      {"event":"cross-referenced","source":{"issue":{"number":7,"title":"Related","repository_url":"https://api.github.com/repos/acme/api"}}},
-      {"event":"cross-referenced","source":{"issue":{"number":4,"title":"Self","repository_url":"https://api.github.com/repos/acme/web"}}}
-    ]
+    let linked = """
+    {"data":{"repository":{"issueOrPullRequest":{"linked":{"nodes":[{"number":7,"title":"Related","repository":{"nameWithOwner":"acme/api"}}]}}}}}
     """
     let client = try makeFixtureClient(directory: root, [
         (path: "repos/acme/web/issues/4", file: "issue.json", json: issue),
         (path: "repos/acme/web/issues/4/comments", file: "comments.json", json: comments),
-        (path: "repos/acme/web/issues/4/timeline", file: "timeline.json", json: timeline),
+        (path: "graphql", file: "linked.json", json: linked),
     ])
 
     let detail = try await client.fetchWorkItemDetail(WorkItemID(repository: "acme/web", number: 4))
@@ -425,17 +422,20 @@ private func makeFixtureClient(
     let comments = """
     [{"id":1,"user":{"login":"alice"},"body":"Please fix","created_at":"2026-12-21T11:00:00Z"}]
     """
-    let timeline = """
-    [{"event":"cross-referenced","source":{"issue":{"number":4,"title":"Crash","repository_url":"https://api.github.com/repos/acme/web"}}}]
+    let linked = """
+    {"data":{"repository":{"issueOrPullRequest":{"linked":{"nodes":[{"number":4,"title":"Crash","repository":{"nameWithOwner":"acme/web"}}]}}}}}
+    """
+    let reviewComments = """
+    [{"id":5,"user":{"login":"erin"},"body":"Rename this","created_at":"2026-12-22T10:30:00Z","path":"src/auth.ts","line":2}]
     """
     let reviews = """
     [
-      {"user":{"login":"dave"},"state":"APPROVED","submitted_at":"2026-12-22T10:00:00Z"},
-      {"user":{"login":"dave"},"state":"CHANGES_REQUESTED","submitted_at":"2026-12-22T09:00:00Z"},
-      {"user":{"login":"dave"},"state":"COMMENTED","submitted_at":"2026-12-22T12:00:00Z"},
-      {"user":{"login":"bob"},"state":"COMMENTED","submitted_at":"2026-12-22T12:30:00Z"},
-      {"user":{"login":"carol"},"state":"APPROVED","submitted_at":"2026-12-20T12:00:00Z"},
-      {"user":{"login":"erin"},"state":"CHANGES_REQUESTED","submitted_at":"2026-12-22T11:00:00Z"}
+      {"id":1,"user":{"login":"dave"},"state":"APPROVED","submitted_at":"2026-12-22T10:00:00Z"},
+      {"id":2,"user":{"login":"dave"},"state":"CHANGES_REQUESTED","submitted_at":"2026-12-22T09:00:00Z"},
+      {"id":3,"user":{"login":"dave"},"state":"COMMENTED","submitted_at":"2026-12-22T12:00:00Z"},
+      {"id":4,"user":{"login":"bob"},"state":"COMMENTED","submitted_at":"2026-12-22T12:30:00Z"},
+      {"id":5,"user":{"login":"carol"},"state":"APPROVED","submitted_at":"2026-12-20T12:00:00Z"},
+      {"id":6,"user":{"login":"erin"},"state":"CHANGES_REQUESTED","body":"Needs work","submitted_at":"2026-12-22T11:00:00Z"}
     ]
     """
     let commits = """
@@ -448,10 +448,10 @@ private func makeFixtureClient(
     ]
     """
     let checks = """
-    {"total_count":2,"check_runs":[{"status":"completed","conclusion":"success"},{"status":"completed","conclusion":"failure"}]}
+    {"total_count":2,"check_runs":[{"name":"build","status":"completed","conclusion":"success"},{"name":"test","status":"completed","conclusion":"failure","html_url":"https://github.com/acme/web/runs/1"}]}
     """
     let status = """
-    {"state":"pending","total_count":0}
+    {"state":"pending","total_count":1,"statuses":[{"context":"deploy","state":"pending","target_url":null}]}
     """
     let issueViewOfPull = """
     {"number":7,"title":"Fix auth","state":"open","user":{"login":"bob"},"body":"Closes #4","created_at":"2026-12-20T10:00:00Z","updated_at":"2026-12-21T10:00:00Z","labels":[],"pull_request":{"url":"https://api.github.com/repos/acme/web/pulls/7"}}
@@ -460,7 +460,8 @@ private func makeFixtureClient(
         (path: "repos/acme/web/issues/7", file: "issue7.json", json: issueViewOfPull),
         (path: "repos/acme/web/pulls/7", file: "pull.json", json: pull),
         (path: "repos/acme/web/issues/7/comments", file: "comments.json", json: comments),
-        (path: "repos/acme/web/issues/7/timeline", file: "timeline.json", json: timeline),
+        (path: "graphql", file: "linked.json", json: linked),
+        (path: "repos/acme/web/pulls/7/comments", file: "review-comments.json", json: reviewComments),
         (path: "repos/acme/web/pulls/7/reviews", file: "reviews.json", json: reviews),
         (path: "repos/acme/web/pulls/7/commits", file: "commits.json", json: commits),
         (path: "repos/acme/web/pulls/7/files", file: "files.json", json: files),
@@ -475,7 +476,13 @@ private func makeFixtureClient(
     #expect(detail.sourceBranch == "fix/auth")
     #expect(detail.targetBranch == "main")
     #expect(detail.ciStatus == .failed)
-    #expect(detail.comments.map(\.author) == ["alice"])
+    #expect(detail.checks == [
+        WorkItemCheck(name: "build", status: .passed),
+        WorkItemCheck(name: "test", status: .failed, url: "https://github.com/acme/web/runs/1"),
+        WorkItemCheck(name: "deploy", status: .running),
+    ])
+    #expect(detail.comments.map(\.body) == ["Please fix", "Rename this", "Needs work"])
+    #expect(detail.comments.map(\.location) == [nil, "src/auth.ts:2", nil])
     #expect(detail.linkedItems == [WorkItemReference(repository: "acme/web", number: 4, title: "Crash")])
     #expect(detail.reviewers == [
         WorkItemReviewer(login: "carol", verdict: .pending),
