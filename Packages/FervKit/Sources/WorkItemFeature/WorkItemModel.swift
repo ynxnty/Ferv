@@ -41,7 +41,14 @@ public final class WorkItemModel {
     public private(set) var syncFailure: WorkItemSyncFailure?
     public private(set) var rateLimitedUntil: Date?
 
-    private let github: any GitHub
+    /// Comments being written, by item. They stay until they were posted.
+    public var commentDrafts: [WorkItemID: String] = [:]
+    /// Items with a change that is being sent to GitHub.
+    public private(set) var changing: Set<WorkItemID> = []
+    /// Why the last change to an item failed.
+    public private(set) var changeFailures: [WorkItemID: String] = [:]
+
+    private let github: any GitHub & GitHubEditing
     private let cache: any WorkItemCache
     private let now: @Sendable () -> Date
     private let autoSyncInterval: Duration
@@ -49,7 +56,7 @@ public final class WorkItemModel {
     private var loadingDetails: Set<WorkItemID> = []
 
     public init(
-        github: any GitHub,
+        github: any GitHub & GitHubEditing,
         cache: any WorkItemCache,
         language: Language = .en,
         now: @escaping @Sendable () -> Date = { Date() },
@@ -267,6 +274,43 @@ public final class WorkItemModel {
         }
     }
 
+    // MARK: - Changing items
+
+    /// Changes are only possible while GitHub can be reached (ADR 0003).
+    public func canChange(_ id: WorkItemID) -> Bool { !isOffline && !changing.contains(id) }
+
+    public func postComment(on id: WorkItemID) async {
+        let body = (commentDrafts[id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty else { return }
+        let posted = await change(id) { try await self.github.addComment(body, to: id) }
+        // Text written while the comment was being sent belongs to the next one.
+        if posted, commentDrafts[id]?.trimmingCharacters(in: .whitespacesAndNewlines) == body { commentDrafts[id] = nil }
+    }
+
+    public func setTask(_ task: MarkdownTask, done: Bool, in id: WorkItemID) async {
+        await change(id) { try await self.github.setTask(task, done: done, in: id) }
+    }
+
+    /// Runs a change and shows the item's new state afterwards, even if the change failed.
+    @discardableResult
+    private func change(_ id: WorkItemID, _ work: @MainActor () async throws -> Void) async -> Bool {
+        guard canChange(id) else { return false }
+        changing.insert(id)
+        defer { changing.remove(id) }
+        changeFailures[id] = nil
+        var succeeded = true
+        do {
+            try await work()
+        } catch {
+            changeFailures[id] = ErrorMessage.text(for: error, language: language)
+            succeeded = false
+        }
+        // A fetch that started before the change could bring back the old state.
+        while loadingDetails.contains(id) { try? await Task.sleep(for: .milliseconds(50)) }
+        await fetchDetail(id)
+        return succeeded
+    }
+
     private func updateSummary(from detail: WorkItemDetail) {
         let repository = detail.id.repository
         var cached = cache.loadSummaries(for: repository)
@@ -319,6 +363,8 @@ public final class WorkItemModel {
             return .notFound
         case .server(let message):
             return .failed(message)
+        case .taskNotFound:
+            return .failed(ErrorMessage.text(for: apiError, language: .en))
         }
     }
 

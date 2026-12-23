@@ -65,7 +65,7 @@ private final class TestClock: @unchecked Sendable {
     func callAsFunction() -> Date { now }
 }
 
-private actor FakeGitHub: GitHub {
+private actor FakeGitHub: GitHub, GitHubEditing {
     var itemsResult: Result<[WorkItemSummary], GitHubAPIError>
     var detailResult: Result<WorkItemDetail, GitHubAPIError>
     private(set) var itemCalls: [String] = []
@@ -119,6 +119,19 @@ private actor FakeGitHub: GitHub {
     func token() async -> GitHubToken? { nil }
     func lookupRepository(_ fullName: String) async -> GitHubRepositoryLookup { .notFound }
     func openItemCount(_ fullName: String) async -> Int? { nil }
+
+    var changeFailure: GitHubAPIError?
+    private(set) var changes: [String] = []
+
+    func setChangeFailure(_ failure: GitHubAPIError?) { changeFailure = failure }
+
+    func addComment(_ body: String, to id: WorkItemID) async throws { try record("comment #\(id.number) \(body)") }
+    func setTask(_ task: MarkdownTask, done: Bool, in id: WorkItemID) async throws { try record("task \(task.text) \(done)") }
+
+    private func record(_ change: String) throws {
+        if let changeFailure { throw changeFailure }
+        changes.append(change)
+    }
 
     func fetchWorkItems(in repository: String) async throws -> [WorkItemSummary] {
         itemCalls.append(repository)
@@ -488,4 +501,44 @@ private func makeDetail(number: Int, repository: String = "acme/web", title: Str
     #expect(await fake.itemCalls.count >= 2)
     #expect(model.filteredItems.map(\.id.number) == [9, 1])
     #expect(model.detail == created)
+}
+
+@MainActor
+@Test func aCommentStaysInTheEditorUntilItIsPosted() async {
+    let id = WorkItemID(repository: "acme/web", number: 4)
+    let fake = FakeGitHub(detailResult: .success(makeDetail(number: 4)))
+    let model = WorkItemModel(github: fake, cache: InMemoryWorkItemCache())
+    model.setActiveRepository(Repository(fullName: "acme/web", localPath: "/tmp/web"))
+    await model.openItem(id)
+    model.commentDrafts[id] = "  Looks good\n"
+
+    await fake.setChangeFailure(.server("Conversation is locked"))
+    await model.postComment(on: id)
+    #expect(model.commentDrafts[id] == "  Looks good\n")
+    #expect(model.changeFailures[id] == "Conversation is locked")
+
+    await fake.setChangeFailure(nil)
+    let fetches = await fake.detailCalls.count
+    await model.postComment(on: id)
+    #expect(await fake.changes == ["comment #4 Looks good"])
+    #expect(model.commentDrafts[id] == nil)
+    #expect(model.changeFailures[id] == nil)
+    #expect(await fake.detailCalls.count == fetches + 1)
+
+    model.commentDrafts[id] = " \n"
+    await model.postComment(on: id)
+    #expect(await fake.changes.count == 1)
+}
+
+@MainActor
+@Test func nothingCanBeChangedOffline() async {
+    let id = WorkItemID(repository: "acme/web", number: 4)
+    let fake = FakeGitHub(itemsResult: .failure(.offline), detailResult: .failure(.offline))
+    let model = WorkItemModel(github: fake, cache: InMemoryWorkItemCache())
+    model.setActiveRepository(Repository(fullName: "acme/web", localPath: "/tmp/web"))
+    await model.openItem(id)
+
+    #expect(!model.canChange(id))
+    await model.setTask(MarkdownTask(line: 0, text: "a"), done: true, in: id)
+    #expect(await fake.changes.isEmpty)
 }

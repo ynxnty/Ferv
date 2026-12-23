@@ -6,14 +6,17 @@ import SwiftUI
 public struct MarkdownView: View {
     private let document: MarkdownDocument
     private let size: CGFloat
+    private let onToggle: ((MarkdownTask, _ done: Bool) -> Void)?
 
-    public init(_ text: String, size: CGFloat = 13) {
+    /// - Parameter onToggle: Makes the checkboxes of task lists clickable.
+    public init(_ text: String, size: CGFloat = 13, onToggle: ((MarkdownTask, _ done: Bool) -> Void)? = nil) {
         document = MarkdownDocument(text)
         self.size = size
+        self.onToggle = onToggle
     }
 
     public var body: some View {
-        MarkdownBlocks(blocks: document.blocks, size: size)
+        MarkdownBlocks(blocks: document.blocks, size: size, onToggle: onToggle)
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -22,6 +25,7 @@ public struct MarkdownView: View {
 private struct MarkdownBlocks: View {
     let blocks: [MarkdownBlock]
     let size: CGFloat
+    let onToggle: ((MarkdownTask, _ done: Bool) -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -46,7 +50,7 @@ private struct MarkdownBlocks: View {
             Text(MarkdownInline.render(text, size: size))
         case .listItem(let level, let marker, let text):
             HStack(alignment: .firstTextBaseline, spacing: 7) {
-                markerView(marker)
+                markerView(marker, text: text)
                 Text(MarkdownInline.render(text, size: size))
             }
             .padding(.leading, CGFloat(level) * 18 + 4)
@@ -62,7 +66,7 @@ private struct MarkdownBlocks: View {
             .background(RoundedRectangle(cornerRadius: 6).fill(Palette.subtle))
         case .quote(let blocks):
             // Type erasure ends the recursion of the view type.
-            AnyView(MarkdownBlocks(blocks: blocks, size: size))
+            AnyView(MarkdownBlocks(blocks: blocks, size: size, onToggle: onToggle))
                 .padding(.leading, 12)
                 .overlay(alignment: .leading) { Rectangle().fill(Palette.borderStrong).frame(width: 3) }
                 .opacity(0.85)
@@ -91,13 +95,22 @@ private struct MarkdownBlocks: View {
     }
 
     @ViewBuilder
-    private func markerView(_ marker: MarkdownListMarker) -> some View {
+    private func markerView(_ marker: MarkdownListMarker, text: String) -> some View {
         switch marker {
         case .bullet: Text(verbatim: "•")
         case .number(let number): Text(verbatim: "\(number).").monospacedDigit()
-        case .task(let done, _):
-            Image(systemName: done ? "checkmark.square.fill" : "square")
+        case .task(let done, let line):
+            let box = Image(systemName: done ? "checkmark.square.fill" : "square")
                 .foregroundStyle(done ? Palette.success : Palette.textFaint)
+            if let onToggle {
+                Button { onToggle(MarkdownTask(line: line, text: text), !done) } label: { box }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(text)
+                    .accessibilityAddTraits(.isToggle)
+                    .accessibilityValue(done ? "1" : "0")
+            } else {
+                box
+            }
         }
     }
 

@@ -29,6 +29,7 @@ public enum ErrorMessage {
             case .notInstalled: return t("GitHub CLI is not installed.", [:])
             case .unauthorized: return t("GitHub authentication failed. Run `gh auth login`.", [:])
             case .notFound: return t("Not found on GitHub.", [:])
+            case .taskNotFound: return t("The checklist was changed on GitHub. Check the current version and try again.", [:])
             case .server(let message): return message
             }
         default:
