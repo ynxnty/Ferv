@@ -1,3 +1,4 @@
+import BoardFeature
 import DesignSystem
 import Domain
 import RepositoryFeature
@@ -6,13 +7,23 @@ import SettingsFeature
 import SwiftUI
 import WorkItemFeature
 
+enum ViewMode: Hashable {
+    case split
+    case board
+}
+
 struct FervRootView: View {
     @Environment(SettingsModel.self) private var model
     @Environment(RepositoryModel.self) private var repositories
     @Environment(WorkItemModel.self) private var workItems
     @Environment(WorktreeModel.self) private var worktrees
     @Environment(SessionModel.self) private var sessions
+    @Environment(BoardModel.self) private var board
     @Environment(\.scenePhase) private var scenePhase
+    @State private var viewMode = ViewMode.split
+    /// Whether the details of the selected item cover the board.
+    @State private var boardDetailOpen = false
+    @State private var newItem: NewItemModel?
     @State private var settingsOpen = false
     @State private var pullRequest: PullRequestModel?
     @State private var push: PushModel?
@@ -41,11 +52,21 @@ struct FervRootView: View {
         } detail: {
             ZStack {
                 Palette.appBackground.ignoresSafeArea()
-                WorkItemSplitView()
+                if viewMode == .board, let repository = workItems.activeRepository {
+                    boardView(repository)
+                } else {
+                    WorkItemSplitView()
+                }
             }
             .environment(\.workItemSlots, slots)
         }
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                PillSegment(options: [
+                    PillOption(ViewMode.split, model.translate("Split List"), icon: "list.bullet.rectangle"),
+                    PillOption(.board, model.translate("Board"), icon: "rectangle.split.3x1"),
+                ], selection: $viewMode, fontSize: 12)
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button { settingsOpen = true } label: {
                     Image(systemName: "slider.horizontal.3")
@@ -78,6 +99,13 @@ struct FervRootView: View {
             }
             .preferredColorScheme(model.colorScheme)
         }
+        .sheet(item: $newItem) { item in
+            NewItemSheet(model: item) { id in
+                boardDetailOpen = true
+                Task { await workItems.showChanged(id, in: item.repository) }
+            }
+            .preferredColorScheme(model.colorScheme)
+        }
         .sheet(item: $closing) { closing in
             ClosingDialog(model: closing, onClosed: finish)
                 .preferredColorScheme(model.colorScheme)
@@ -91,6 +119,7 @@ struct FervRootView: View {
             repositories.language = language
             workItems.language = language
             worktrees.language = language
+            board.language = language
         }
         .onChange(of: worktrees.worktrees) {
             repositories.repositories.forEach(sessions.dropMissingWorktrees)
@@ -134,11 +163,39 @@ struct FervRootView: View {
         repositories.repositories.forEach(sessions.dropMissingWorktrees)
     }
 
+    private func boardView(_ repository: Repository) -> some View {
+        @Bindable var workItems = workItems
+        return BoardView(
+            repository: repository, items: workItems.summaries, kind: $workItems.filter.kind, canCreate: !workItems.isOffline,
+            status: slots.status, create: { newItem = workItems.newItem() }
+        ) { id in
+            boardDetailOpen = true
+            Task { await workItems.openItem(id) }
+        }
+        .overlay(alignment: .trailing) {
+            if boardDetailOpen, workItems.selectedItemID != nil {
+                ZStack(alignment: .trailing) {
+                    Color.black.opacity(0.3).onTapGesture { boardDetailOpen = false }
+                    WorkItemDetailPane { boardDetailOpen = false }
+                        .id(workItems.selectedItemID)
+                        .frame(maxWidth: 900, maxHeight: .infinity)
+                        .background(Palette.surface)
+                        .overlay(alignment: .leading) { Rectangle().fill(Palette.border).frame(width: 1) }
+                        .transition(.move(edge: .trailing))
+                }
+                .transition(.opacity)
+            }
+        }
+        .animation(.spring(response: 0.35, dampingFraction: 0.92), value: boardDetailOpen)
+        .clipped()
+    }
+
     /// Shows an item's Session, switching the repository if necessary.
     private func open(_ id: WorkItemID) {
         guard let repository = repositories.repository(named: id.repository) else { return }
         repositories.select(repository)
         workItems.detailTab = .session
+        boardDetailOpen = true
         sessions.showSession(true, for: id)
         Task { await workItems.reveal(id, in: repository) }
     }
@@ -151,7 +208,10 @@ struct FervRootView: View {
         slots.status = { AnyView(SessionStatusLabel(item: $0)) }
         slots.metadata = { item in
             guard let repository = repositories.repository(named: item.id.repository) else { return AnyView(EmptyView()) }
-            return AnyView(WorkspaceSection(item: item.id, repository: repository))
+            return AnyView(VStack(alignment: .leading, spacing: 0) {
+                StageSection(item: item.summary)
+                WorkspaceSection(item: item.id, repository: repository)
+            })
         }
         slots.actions = { item in
             guard let repository = repositories.repository(named: item.id.repository) else { return AnyView(EmptyView()) }

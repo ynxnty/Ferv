@@ -99,9 +99,7 @@ public final class WorkItemModel {
 
     /// A short time such as "2 hours ago" in the display language.
     public func relativeTime(_ date: Date) -> String {
-        let formatter = RelativeDateTimeFormatter()
-        formatter.locale = Locale(identifier: language.rawValue)
-        return formatter.localizedString(for: min(date, now()), relativeTo: now())
+        RelativeTime.text(for: date, now: now(), language: language)
     }
 
     public func translate(_ text: String, _ vars: [String: CustomStringConvertible] = [:]) -> String {

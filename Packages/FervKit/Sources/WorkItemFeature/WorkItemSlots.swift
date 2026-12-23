@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Places in the work item views that `App` fills with views from other features (ADR 0005).
 public struct WorkItemSlots {
-    /// Blocks at the top of the metadata sidebar.
+    /// Blocks at the top of the metadata sidebar, such as the stage and the worktrees.
     public var metadata: @MainActor (WorkItemDetail) -> AnyView = { _ in AnyView(EmptyView()) }
     /// The agent an item is assigned to, listed with the people. Nil if there is none.
     public var assignedAgent: @MainActor (WorkItemID) -> AnyView? = { _ in nil }

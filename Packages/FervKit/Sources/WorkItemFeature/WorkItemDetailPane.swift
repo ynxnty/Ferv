@@ -6,10 +6,26 @@ import SwiftUI
 public struct WorkItemDetailPane: View {
     @Environment(WorkItemModel.self) private var model
     @Environment(\.workItemSlots) private var slots
+    private let onClose: (() -> Void)?
 
-    public init() {}
+    /// - Parameter onClose: Adds a close button, for places where the details cover something else.
+    public init(onClose: (() -> Void)? = nil) {
+        self.onClose = onClose
+    }
 
     public var body: some View {
+        content.overlay(alignment: .topTrailing) {
+            if let onClose {
+                Button(action: onClose) { Image(systemName: "xmark") }
+                    .buttonStyle(IconButtonStyle())
+                    .keyboardShortcut(.cancelAction)
+                    .padding(.top, 10).padding(.trailing, 14)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
         if let detail = model.detail {
             VStack(spacing: 0) {
                 WorkItemDetailHeader(item: detail)

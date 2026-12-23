@@ -395,5 +395,7 @@
  "This pull request will be closed without merging. You can reopen it later.": "このプルリクエストはマージせずにクローズされます。後で再オープンできます。",
  "This repository allows no merge method.": "このリポジトリでは、どのマージ方式も許可されていません。",
  "CI is failing: {{checks}}": "CI が失敗しています: {{checks}}",
- "CI is still running.": "CI がまだ実行中です。"
+ "CI is still running.": "CI がまだ実行中です。",
+ "Follows from the reviews on GitHub": "GitHub のレビュー状態から決まります",
+ "Commented": "コメントのみ"
 }

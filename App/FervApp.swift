@@ -1,4 +1,5 @@
 import AgentClient
+import BoardFeature
 import DesignSystem
 import GitClient
 import GitHubClient
@@ -19,6 +20,7 @@ struct FervApp: App {
     @State private var workItems: WorkItemModel
     @State private var worktrees: WorktreeModel
     @State private var sessions: SessionModel
+    @State private var board: BoardModel
 
     init() {
         let agent = AgentClient()
@@ -49,6 +51,7 @@ struct FervApp: App {
             recordStore: UserDefaultsSessionRecordStore()
         )
         _sessions = State(initialValue: sessions)
+        _board = State(initialValue: BoardModel(store: UserDefaultsStageStore()))
         appDelegate.sessions = sessions
     }
 
@@ -62,6 +65,7 @@ struct FervApp: App {
                 .environment(workItems)
                 .environment(worktrees)
                 .environment(sessions)
+                .environment(board)
                 .preferredColorScheme(settings.colorScheme)
                 .frame(minWidth: 1100, minHeight: 680)
         }

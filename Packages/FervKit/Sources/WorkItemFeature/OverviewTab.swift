@@ -225,6 +225,7 @@ struct MetadataSidebar: View {
             switch verdict {
             case .approved: Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.success).help(model.translate("Approved"))
             case .changesRequested: Image(systemName: "exclamationmark.circle").foregroundStyle(Palette.warning).help(model.translate("Changes Requested"))
+            case .commented: Image(systemName: "bubble.left").foregroundStyle(Palette.textFaint).help(model.translate("Commented"))
             case .pending: Image(systemName: "clock").foregroundStyle(Palette.textFaint).help(model.translate("Awaiting review"))
             }
         }

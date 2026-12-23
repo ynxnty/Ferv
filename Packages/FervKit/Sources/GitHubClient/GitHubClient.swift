@@ -92,6 +92,7 @@ public struct GitHubClient: GitHub {
     public func fetchWorkItems(in repository: String) async throws -> [WorkItemSummary] {
         let issues: [IssueListItem] = try await paginated("repos/\(repository)/issues?state=all")
         let pulls: [PullListItem] = try await paginated("repos/\(repository)/pulls?state=all")
+        let reviewers = pulls.contains { $0.state == "open" } ? try await openPullRequestReviewers(in: repository) : [:]
         let pullInfo = Dictionary(pulls.map { ($0.number, $0) }, uniquingKeysWith: { first, _ in first })
 
         var result: [WorkItemSummary] = []
@@ -119,7 +120,8 @@ public struct GitHubClient: GitHub {
                     updatedAt: issue.updatedAt,
                     commentCount: issue.comments ?? 0,
                     sourceBranch: pull?.head.ref,
-                    targetBranch: pull?.base.ref
+                    targetBranch: pull?.base.ref,
+                    reviewers: reviewers[issue.number] ?? []
                 ))
             } else {
                 result.append(WorkItemSummary(
@@ -148,7 +150,8 @@ public struct GitHubClient: GitHub {
                 updatedAt: pull.updatedAt,
                 commentCount: 0,
                 sourceBranch: pull.head.ref,
-                targetBranch: pull.base.ref
+                targetBranch: pull.base.ref,
+                reviewers: reviewers[pull.number] ?? []
             ))
         }
         // An item that moves between pages while they are fetched can appear twice.
@@ -233,7 +236,7 @@ public struct GitHubClient: GitHub {
             url: pull.htmlUrl ?? "",
             checks: checks,
             reviewers: reviewers(
-                from: pull.requestedReviewers ?? [],
+                from: (pull.requestedReviewers ?? []) + (pull.requestedTeams ?? []).map { LoginUser(login: $0.slug) },
                 reviews: reviews,
                 author: pull.user?.login
             ),
@@ -305,15 +308,55 @@ public struct GitHubClient: GitHub {
             case "CHANGES_REQUESTED":
                 verdicts[login] = .changesRequested
             case "DISMISSED":
-                verdicts[login] = .pending
+                verdicts[login] = .commented
             default:
                 // A comment does not withdraw an earlier verdict.
-                verdicts[login] = verdicts[login] ?? .pending
+                verdicts[login] = verdicts[login] ?? .commented
             }
         }
         return order.compactMap { login in
             verdicts[login].map { WorkItemReviewer(login: login, verdict: $0) }
         }
+    }
+
+    /// The reviewers of every open pull request. The list endpoint does not contain verdicts, and GitHub's own
+    /// `reviewDecision` is empty unless a branch rule requires reviews.
+    private func openPullRequestReviewers(in repository: String) async throws -> [Int: [WorkItemReviewer]] {
+        let query = """
+        query($owner: String!, $name: String!, $after: String) {
+          repository(owner: $owner, name: $name) {
+            pullRequests(states: OPEN, first: 50, after: $after) {
+              pageInfo { hasNextPage endCursor }
+              nodes {
+                number
+                reviewRequests(first: 20) { nodes { requestedReviewer { ... on User { login } ... on Bot { login } ... on Team { slug } } } }
+                latestOpinionatedReviews(first: 20) { nodes { state author { login } } }
+              }
+            }
+          }
+        }
+        """
+        var result: [Int: [WorkItemReviewer]] = [:]
+        var cursor: String?
+        repeat {
+            let page = try await graphQL(ReviewStatesDTO.self, query: query, repository: repository, variables: cursor.map { ["after": $0] } ?? [:])
+                .data.repository.pullRequests
+            for pull in page.nodes {
+                let requested = pull.reviewRequests.nodes.compactMap { $0.requestedReviewer?.login ?? $0.requestedReviewer?.slug }
+                let given = pull.latestOpinionatedReviews.nodes.compactMap { review -> WorkItemReviewer? in
+                    // Whoever is asked again is pending again.
+                    guard let login = review.author?.login, !requested.contains(login) else { return nil }
+                    switch review.state {
+                    case "APPROVED": return WorkItemReviewer(login: login, verdict: .approved)
+                    case "CHANGES_REQUESTED": return WorkItemReviewer(login: login, verdict: .changesRequested)
+                    default: return nil
+                    }
+                }
+                result[pull.number] = requested.map { WorkItemReviewer(login: $0, verdict: .pending) } + given
+            }
+            cursor = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : nil
+        } while cursor != nil
+        return result
     }
 
     /// The items GitHub shows as linked: the issues a pull request closes, or the pull requests that close an issue.
@@ -337,13 +380,21 @@ public struct GitHubClient: GitHub {
 
     // MARK: - HTTP through gh
 
-    /// Runs a query with the variables `owner`, `name`, and `number`.
+    /// Runs a query about one item with the variables `owner`, `name`, and `number`.
     func graphQL<T: Decodable>(_ type: T.Type, query: String, id: WorkItemID) async throws -> T {
-        let parts = id.repository.split(separator: "/").map(String.init)
+        try await graphQL(type, query: query, repository: id.repository, variables: [:], number: id.number)
+    }
+
+    /// Runs a query with the variables `owner` and `name`, and others if given.
+    func graphQL<T: Decodable>(
+        _ type: T.Type, query: String, repository: String, variables: [String: String], number: Int? = nil
+    ) async throws -> T {
+        let parts = repository.split(separator: "/").map(String.init)
         guard parts.count == 2 else { throw GitHubAPIError.notFound }
-        return try decode(type, from: await api([
-            "graphql", "-f", "query=\(query)", "-f", "owner=\(parts[0])", "-f", "name=\(parts[1])", "-F", "number=\(id.number)",
-        ]))
+        var arguments = ["graphql", "-f", "query=\(query)", "-f", "owner=\(parts[0])", "-f", "name=\(parts[1])"]
+        if let number { arguments += ["-F", "number=\(number)"] }
+        for (name, value) in variables { arguments += ["-f", "\(name)=\(value)"] }
+        return try decode(type, from: await api(arguments))
     }
 
     func fetchJSON<T: Decodable>(_ type: T.Type, path: String) async throws -> T {
@@ -509,6 +560,10 @@ private struct LoginUser: Decodable {
     let login: String?
 }
 
+private struct TeamDTO: Decodable {
+    let slug: String
+}
+
 private struct LabelDTO: Decodable {
     let name: String
     let color: String?
@@ -580,6 +635,7 @@ private struct PullDetailDTO: Decodable {
     let assignees: [LoginUser]?
     let milestone: MilestoneDTO?
     let requestedReviewers: [LoginUser]?
+    let requestedTeams: [TeamDTO]?
     let head: PullBranchDTO
     let base: PullBranchDTO
     let htmlUrl: String?
@@ -614,6 +670,36 @@ private struct ReviewCommentDTO: Decodable {
             location: line.map { "\(path):\($0)" } ?? path
         )
     }
+}
+
+private struct ReviewStatesDTO: Decodable {
+    struct Payload: Decodable { let repository: Repository }
+    struct Repository: Decodable { let pullRequests: Page }
+    struct Page: Decodable {
+        struct Info: Decodable {
+            let hasNextPage: Bool
+            let endCursor: String?
+        }
+        let pageInfo: Info
+        let nodes: [PullRequest]
+    }
+    struct PullRequest: Decodable {
+        struct Requests: Decodable { let nodes: [Request] }
+        struct Request: Decodable { let requestedReviewer: Reviewer? }
+        struct Reviewer: Decodable {
+            let login: String?
+            let slug: String?
+        }
+        struct Reviews: Decodable { let nodes: [Review] }
+        struct Review: Decodable {
+            let state: String
+            let author: LoginUser?
+        }
+        let number: Int
+        let reviewRequests: Requests
+        let latestOpinionatedReviews: Reviews
+    }
+    let data: Payload
 }
 
 private struct LinkedItemsDTO: Decodable {
