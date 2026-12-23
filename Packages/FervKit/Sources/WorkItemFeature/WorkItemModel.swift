@@ -50,7 +50,7 @@ public final class WorkItemModel {
     /// Why the last change to an item failed.
     public private(set) var changeFailures: [WorkItemID: String] = [:]
 
-    private let github: any GitHub & GitHubEditing
+    private let github: any GitHub & GitHubEditing & GitHubPullRequests
     private let cache: any WorkItemCache
     private let now: @Sendable () -> Date
     private let autoSyncInterval: Duration
@@ -58,7 +58,7 @@ public final class WorkItemModel {
     private var loadingDetails: Set<WorkItemID> = []
 
     public init(
-        github: any GitHub & GitHubEditing,
+        github: any GitHub & GitHubEditing & GitHubPullRequests,
         cache: any WorkItemCache,
         language: Language = .en,
         now: @escaping @Sendable () -> Date = { Date() },
@@ -275,6 +275,11 @@ public final class WorkItemModel {
         } catch {
             commitSyncFailure(Self.failure(from: error), for: id.repository)
         }
+    }
+
+    /// Starts writing an issue or pull request, depending on which list is shown.
+    public func newItem() -> NewItemModel? {
+        activeRepository.map { NewItemModel(kind: filter.kind, repository: $0, language: language, github: github) }
     }
 
     // MARK: - Changing items

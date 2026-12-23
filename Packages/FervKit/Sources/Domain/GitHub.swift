@@ -55,6 +55,8 @@ public enum WorkItemReview: Equatable, Sendable {
 
 /// Changes issues and pull requests on GitHub.
 public protocol GitHubEditing: Sendable {
+    /// Creates an issue and returns its number.
+    func createIssue(title: String, body: String, in repository: String) async throws -> Int
     func addComment(_ body: String, to id: WorkItemID) async throws
     /// Checks or clears a task in the current description, keeping edits made by others.
     /// Throws `taskNotFound` without writing if the task cannot be identified any more.

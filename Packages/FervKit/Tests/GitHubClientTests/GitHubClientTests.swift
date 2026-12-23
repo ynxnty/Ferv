@@ -650,3 +650,13 @@ private func recordedArguments(_ log: URL) throws -> [String] {
     #expect(try recordedArguments(log) == start + ["event=APPROVE", "--raw-field", "commit_id=abc"]
         + start + ["event=REQUEST_CHANGES", "--raw-field", "body=Add a test"])
 }
+
+@Test func createsAnIssue() async throws {
+    let root = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (client, log) = try makeRecordingClient(directory: root, status: "201 Created", body: #"{"number":20}"#)
+    #expect(try await client.createIssue(title: "Crash", body: "Steps\n- one", in: "acme/web") == 20)
+    #expect(try recordedArguments(log) == [
+        "api", "-i", "repos/acme/web/issues", "--method", "POST", "--raw-field", "title=Crash", "--raw-field", "body=Steps\n- one",
+    ])
+}
