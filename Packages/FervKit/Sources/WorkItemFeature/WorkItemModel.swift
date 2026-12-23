@@ -278,6 +278,11 @@ public final class WorkItemModel {
         }
     }
 
+    /// Prepares the command palette for the registered repositories.
+    public func palette(for repositories: [Repository]) -> PaletteModel {
+        PaletteModel(repositories: repositories, language: language, cache: cache)
+    }
+
     /// Starts writing an issue or pull request, depending on which list is shown.
     public func newItem() -> NewItemModel? {
         activeRepository.map { NewItemModel(kind: filter.kind, repository: $0, language: language, github: github) }
