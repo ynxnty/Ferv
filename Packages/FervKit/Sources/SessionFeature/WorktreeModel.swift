@@ -133,18 +133,6 @@ public final class WorktreeModel {
     }
 
     public func message(for error: Error) -> String {
-        guard let error = error as? GitError else { return error.localizedDescription }
-        switch error {
-        case .invalidBranchName(let name):
-            return translate("{{branch}} is not a valid branch name.", ["branch": name])
-        case .branchExists(let name):
-            return translate("The branch {{branch}} already exists.", ["branch": name])
-        case .remoteNotFound:
-            return translate("No remote of the local clone points to this GitHub repository.")
-        case .unsavedWork:
-            return translate("The worktree has work that is not saved elsewhere.")
-        case .failed(let message):
-            return message
-        }
+        ErrorMessage.text(for: error, language: language)
     }
 }

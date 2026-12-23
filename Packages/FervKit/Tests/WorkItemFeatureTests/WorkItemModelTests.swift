@@ -468,3 +468,24 @@ private func makeDetail(number: Int, repository: String = "acme/web", title: Str
     #expect(model.filteredItems.map(\.title) == ["API"])
     #expect(model.selectedItemID == WorkItemID(repository: "acme/api", number: 4))
 }
+
+@MainActor
+@Test func aNewItemAppearsEvenIfGitHubsListLagsBehind() async {
+    let created = makeDetail(number: 9, title: "New")
+    let fake = FakeGitHub(itemsResult: .success([makeSummary(number: 1)]), detailResult: .success(created))
+    let model = WorkItemModel(github: fake, cache: InMemoryWorkItemCache())
+    let web = Repository(fullName: "acme/web", localPath: "/tmp/web")
+    model.setActiveRepository(web)
+    await fake.blockNextFetchCall()
+    let running = Task { await model.sync(repository: web, trigger: .periodic) }
+    await fake.waitUntilFetchStarted()
+
+    let shown = Task { await model.showChanged(created.id, in: web) }
+    await fake.releaseBlockedFetch()
+    await running.value
+    await shown.value
+
+    #expect(await fake.itemCalls.count >= 2)
+    #expect(model.filteredItems.map(\.id.number) == [9, 1])
+    #expect(model.detail == created)
+}

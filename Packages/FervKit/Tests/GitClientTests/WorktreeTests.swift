@@ -4,7 +4,7 @@ import GitClient
 import Testing
 
 /// A clone of `acme/web` whose GitHub remote is served from a local bare repository.
-private struct Sandbox {
+struct Sandbox {
     let directory: URL
     let repository: Repository
     let client = GitClient()

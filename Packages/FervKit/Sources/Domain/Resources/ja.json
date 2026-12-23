@@ -337,5 +337,22 @@
  "Running session": "実行中のセッション",
  "The CLI had not stored this conversation yet. Assign again to start a new one.": "この会話は、CLI に保存される前に終了しました。新しく始めるには、もう一度割り当ててください。",
  "The worktree is being removed.": "この worktree は削除中です。",
- "Some of these commits are on no branch and will be lost. Create a branch in the worktree to keep them.": "どのブランチにも属さないコミットがあり、失われます。残すには、worktree でブランチを作成してください。"
+ "Some of these commits are on no branch and will be lost. Create a branch in the worktree to keep them.": "どのブランチにも属さないコミットがあり、失われます。残すには、worktree でブランチを作成してください。",
+ "Create Pull Request": "プルリクエストを作成",
+ "Pull request #{{number}} already exists for this branch. New commits will be added to it.": "このブランチのプルリクエスト #{{number}} がすでにあります。新しいコミットはそこに追加されます。",
+ "Merge into": "マージ先",
+ "GitHub links the issue only when merging into the default branch.": "GitHub が Issue を関連付けるのは、既定のブランチにマージする場合だけです。",
+ "{{count}} uncommitted changes will not be included.": "未コミットの変更が {{count}} 件あり、プルリクエストには含まれません。",
+ "There are no commits yet.": "まだコミットがありません。",
+ "Ask the agent to commit its work first.": "先に、エージェントにコミットを依頼してください。",
+ "There is no text diff for this file.": "このファイルはテキストの差分を表示できません。",
+ "Try again": "もう一度試す",
+ "Push and create": "push して作成",
+ "Push commits": "コミットを push",
+ "Create PR": "PR を作成",
+ "Not available offline.": "オフラインでは使えません。",
+ "Review the commits and create a pull request": "コミットを確認してプルリクエストを作成",
+ "GitHub rate limit reached. Try again later.": "GitHub の利用上限に達しました。しばらくしてからもう一度試してください。",
+ "GitHub cannot be reached. Check your network connection.": "GitHub に接続できません。ネットワークを確認してください。",
+ "Not found on GitHub.": "GitHub で見つかりませんでした。"
 }

@@ -337,11 +337,11 @@ public struct GitHubClient: GitHub {
 
     // MARK: - HTTP through gh
 
-    private func fetchJSON<T: Decodable>(_ type: T.Type, path: String) async throws -> T {
+    func fetchJSON<T: Decodable>(_ type: T.Type, path: String) async throws -> T {
         try decode(type, from: await api([path]))
     }
 
-    private func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
+    func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
         do {
             return try Self.decoder().decode(type, from: data)
         } catch {
@@ -349,7 +349,7 @@ public struct GitHubClient: GitHub {
         }
     }
 
-    private func paginated<T: Decodable>(_ basePath: String) async throws -> [T] {
+    func paginated<T: Decodable>(_ basePath: String) async throws -> [T] {
         var results: [T] = []
         let separator = basePath.contains("?") ? "&" : "?"
         var page = 1
@@ -363,7 +363,7 @@ public struct GitHubClient: GitHub {
         return results
     }
 
-    private func api(_ arguments: [String]) async throws -> Data {
+    func api(_ arguments: [String]) async throws -> Data {
         guard let executable = await locateExecutable() else {
             throw GitHubAPIError.notInstalled
         }
@@ -387,9 +387,9 @@ public struct GitHubClient: GitHub {
                 throw GitHubAPIError.rateLimited(until: until)
             }
             if Self.isOffline(combined) { throw GitHubAPIError.offline }
-            if response.status == 401 || response.status == 403 { throw GitHubAPIError.unauthorized }
+            if response.status == 401 { throw GitHubAPIError.unauthorized }
             if response.status == 404 { throw GitHubAPIError.notFound }
-            throw GitHubAPIError.server("GitHub API error (HTTP \(response.status)).")
+            throw GitHubAPIError.server(Self.message(from: response))
         }
 
         if Self.isOffline(combined) || result.launchFailed { throw GitHubAPIError.offline }
@@ -401,6 +401,32 @@ public struct GitHubClient: GitHub {
         }
         let message = result.standardError.trimmingCharacters(in: .whitespacesAndNewlines)
         throw GitHubAPIError.server(message.isEmpty ? "GitHub request failed." : message)
+    }
+
+    /// GitHub's own explanation, such as "Validation Failed: No commits between main and fix".
+    private static func message(from response: HTTPResponse) -> String {
+        struct Payload: Decodable {
+            struct Detail: Decodable {
+                let message: String?
+
+                init(from decoder: Decoder) throws {
+                    if let text = try? decoder.singleValueContainer().decode(String.self) {
+                        message = text
+                    } else {
+                        message = try? decoder.container(keyedBy: Key.self).decode(String.self, forKey: .message)
+                    }
+                }
+
+                enum Key: String, CodingKey { case message }
+            }
+            let message: String
+            let errors: [Detail]?
+        }
+        guard let payload = try? JSONDecoder().decode(Payload.self, from: response.body) else {
+            return "GitHub API error (HTTP \(response.status))."
+        }
+        let details = (payload.errors ?? []).compactMap(\.message)
+        return details.isEmpty ? payload.message : "\(payload.message): \(details.joined(separator: ", "))"
     }
 
     private static func isOffline(_ text: String) -> Bool {
