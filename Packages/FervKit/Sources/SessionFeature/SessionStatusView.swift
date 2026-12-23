@@ -96,6 +96,11 @@ public struct SessionSidebarSection: View {
             ForEach(sessions) { session in
                 Button { open(session) } label: { row(session) }
                     .buttonStyle(RowButtonStyle(selected: selected == session.itemID))
+                    .contextMenu {
+                        Button(model.translate("Open session")) { open(session) }
+                        Button(model.translate("End session")) { Task { await session.end() } }
+                            .disabled(session.isEnding)
+                    }
             }
         }
     }
