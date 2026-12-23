@@ -4,6 +4,14 @@ public enum WorkType: String, CaseIterable, Codable, Sendable, Identifiable {
     case issue
 
     public var id: String { rawValue }
+
+    /// English source string, translated by the UI.
+    public var label: String {
+        switch self {
+        case .pr: return "pr"
+        case .issue: return "issue"
+        }
+    }
 }
 
 /// The built-in prompt presets.

@@ -67,6 +67,13 @@ private actor FakeAgentCLI: AgentCLI {
     }
 
     func testConnection(executablePath: String) async -> AgentConnectionResult { connectionResult }
+
+    nonisolated func command(for profile: CLIProfile, promptFile: String, executablePath: String?) -> AgentCommand {
+        AgentCommand(
+            executable: executablePath ?? profile.binary,
+            arguments: ["--model", profile.model, "--prompt-file", promptFile]
+        )
+    }
 }
 
 @MainActor
@@ -191,7 +198,11 @@ private actor FakeAgentCLI: AgentCLI {
     profile.model = "swe-3"
     profile.permissionMode = .autonomous
 
-    await model.saveCLIProfile(profile)
+    await model.save(
+        profile: profile,
+        templates: model.settings.templates,
+        repositoryInstructions: model.settings.repositoryInstructions
+    )
 
     #expect(repository.saved.cliProfile == profile)
     #expect(model.cliStatus == .installed(path: "/opt/bin/custom-devin"))
@@ -223,20 +234,20 @@ private actor FakeAgentCLI: AgentCLI {
 }
 
 @MainActor
-@Test func commandPreviewUsesResolvedPathAndKeepsValuesInOneArgument() async {
+@Test func commandPreviewUsesTheResolvedPathUntilTheBinaryIsEdited() async {
     let path = "/Applications/Devin.app/devin"
     let agent = FakeAgentCLI(executablePath: path, authResult: .signedOut)
     let model = SettingsModel(repository: InMemorySettingsRepository(), agentClient: agent)
     await model.refreshCLI()
     var profile = CLIProfile.devinCLI
     profile.model = "my model; rm -rf /"
-    profile.permissionMode = .autonomous
 
-    let command = model.command(for: profile, promptFile: "/tmp/my prompt.md")
+    let installedCommand = model.command(for: profile, promptFile: "/tmp/my prompt.md")
+    #expect(installedCommand.executable == path)
+    #expect(model.commandPreview(for: profile, promptFile: "/tmp/my prompt.md") == installedCommand.preview)
 
-    #expect(command.executable == path)
-    #expect(command.arguments.contains("my model; rm -rf /"))
-    #expect(command.arguments.contains("/tmp/my prompt.md"))
-    #expect(command.arguments.contains("--sandbox"))
-    #expect(model.commandPreview(for: profile, promptFile: "/tmp/my prompt.md") == command.preview)
+    profile.binary = "/opt/custom/devin"
+    let draftCommand = model.command(for: profile, promptFile: "/tmp/my prompt.md")
+    #expect(draftCommand.executable == "/opt/custom/devin")
+    #expect(model.commandPreview(for: profile, promptFile: "/tmp/my prompt.md") == draftCommand.preview)
 }

@@ -85,11 +85,7 @@ public struct SettingsSheet: View {
         .onAppear {
             guard !loaded else { return }
             draftProfile = model.settings.cliProfile
-            var templates = model.settings.templates
-            for language in Language.allCases where templates[language] == nil {
-                templates[language] = DefaultPromptTemplates.templates(for: language)
-            }
-            draftTemplates = templates
+            draftTemplates = model.settings.resolvedTemplates()
             draftRepositoryInstructions = model.settings.repositoryInstructions
                 .sorted { $0.key < $1.key }
                 .map { RepositoryInstructionRow(repository: $0.key, instructions: $0.value) }
@@ -268,7 +264,6 @@ struct DevinCLISettings: View {
             }
             if model.cliStatus == .notInstalled {
                 Text(model.translate("Install Devin CLI, then check again.")).font(.ui(11)).foregroundStyle(Palette.textMuted)
-                codeBlock("brew install --cask devin-cli")
             } else {
                 Text(model.translate("The desktop app will use this CLI to start local agent sessions.")).font(.ui(11)).foregroundStyle(Palette.textMuted)
                 if case .installed(let path) = model.cliStatus {
@@ -338,17 +333,6 @@ struct DevinCLISettings: View {
                     }
                     .buttonStyle(SecondaryButtonStyle(size: .small))
                 }
-                switch model.connectionTest {
-                case .success:
-                    Label(model.translate("Connection successful. Devin CLI is ready."), systemImage: "checkmark.circle.fill")
-                        .font(.ui(11)).foregroundStyle(Palette.success)
-                        .transition(.opacity.combined(with: .offset(y: 4)))
-                case .failure(let message):
-                    Label(model.translate("Connection failed.") + " " + message, systemImage: "xmark.circle.fill")
-                        .font(.ui(11)).foregroundStyle(Palette.danger)
-                case .idle, .testing:
-                    EmptyView()
-                }
             } else {
                 Text(model.translate("Sign in with your Devin account in the terminal. Ferv does not receive or store your token."))
                     .font(.ui(11)).foregroundStyle(Palette.textMuted).fixedSize(horizontal: false, vertical: true)
@@ -365,6 +349,18 @@ struct DevinCLISettings: View {
                 .buttonStyle(PrimaryButtonStyle())
                 .disabled(!isInstalled || model.isSigningIn)
 
+                Button {
+                    Task { await model.testConnection() }
+                } label: {
+                    Label(
+                        model.connectionTest == .testing ? model.translate("Testing…") : model.translate("Test connection"),
+                        systemImage: "arrow.clockwise"
+                    )
+                    .symbolEffect(.rotate, isActive: model.connectionTest == .testing)
+                }
+                .buttonStyle(SecondaryButtonStyle(size: .small))
+                .disabled(!isInstalled || model.connectionTest == .testing)
+
                 if model.signInFailed {
                     Label(model.translate("Sign-in was not completed."), systemImage: "xmark.circle.fill")
                         .font(.ui(11)).foregroundStyle(Palette.danger)
@@ -372,6 +368,17 @@ struct DevinCLISettings: View {
 
                 Text(model.translate("Your Devin role must include the “Use Devin CLI” permission."))
                     .font(.ui(10)).foregroundStyle(Palette.textFaint)
+            }
+            switch model.connectionTest {
+            case .success:
+                Label(model.translate("Connection successful. Devin CLI is ready."), systemImage: "checkmark.circle.fill")
+                    .font(.ui(11)).foregroundStyle(Palette.success)
+                    .transition(.opacity.combined(with: .offset(y: 4)))
+            case .failure(let message):
+                Label(model.translate("Connection failed.") + " " + message, systemImage: "xmark.circle.fill")
+                    .font(.ui(11)).foregroundStyle(Palette.danger)
+            case .idle, .testing:
+                EmptyView()
             }
         }
         .padding(16)

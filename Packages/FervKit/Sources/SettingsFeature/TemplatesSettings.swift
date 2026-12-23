@@ -24,9 +24,10 @@ struct TemplatesSettings: View {
     @Environment(SettingsModel.self) private var model
     @Binding var templates: [Language: [PromptTemplate]]
     @Binding var repositoryInstructions: [RepositoryInstructionRow]
+    @State private var editingLanguage: Language = .en
 
     var body: some View {
-        let language = model.settings.language
+        let language = editingLanguage
         let list = templates[language] ?? DefaultPromptTemplates.templates(for: language)
         VStack(alignment: .leading, spacing: 14) {
             Text(model.translate("Variables:") + " " + PromptRenderer.variables.map { "{{\($0)}}" }.joined(separator: " "))
@@ -35,15 +36,22 @@ struct TemplatesSettings: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .card(radius: 6, fill: Palette.surfaceMuted)
 
-            Text(model.translate("Edit templates for the current display language."))
-                .font(.ui(11)).foregroundStyle(Palette.textMuted)
+            HStack {
+                Text(model.translate("Edit templates for each language."))
+                    .font(.ui(11)).foregroundStyle(Palette.textMuted)
+                Spacer()
+                PillSegment(options: [
+                    PillOption(Language.en, "English"),
+                    PillOption(Language.ja, "日本語"),
+                ], selection: $editingLanguage, fontSize: 11)
+            }
 
             ForEach(list) { template in
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Text(template.label).font(.ui(12, .semibold)).foregroundStyle(Palette.textStrong)
                         Spacer()
-                        Badge(text: model.translate(template.target.rawValue).uppercased(), variant: .secondary, size: 10)
+                        Badge(text: model.translate(template.target.label).uppercased(), variant: .secondary, size: 10)
                     }
                     PromptEditor(text: Binding(
                         get: { template.body },
@@ -101,5 +109,7 @@ struct TemplatesSettings: View {
             }
             .buttonStyle(SecondaryButtonStyle(size: .small))
         }
+        .onAppear { editingLanguage = model.settings.language }
+        .onChange(of: model.settings.language) { _, newLanguage in editingLanguage = newLanguage }
     }
 }

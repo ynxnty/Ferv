@@ -63,6 +63,11 @@ public struct Settings: Codable, Equatable, Sendable {
         templates[language] ?? DefaultPromptTemplates.templates(for: language)
     }
 
+    /// Every language's templates, filling in defaults where none were saved.
+    public func resolvedTemplates() -> [Language: [PromptTemplate]] {
+        Dictionary(uniqueKeysWithValues: Language.allCases.map { ($0, templates(for: $0)) })
+    }
+
     public func additionalInstructions(for repository: String) -> String {
         repositoryInstructions[repository] ?? ""
     }

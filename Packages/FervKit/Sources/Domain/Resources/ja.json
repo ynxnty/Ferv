@@ -257,5 +257,6 @@
  "Additional instructions are appended to the end of prompts for this repository.": "追加指示は、このリポジトリのプロンプトの末尾に付きます。",
  "Additional instructions...": "追加指示を入力...",
  "Add repository": "リポジトリを追加",
- "Remove": "削除"
+ "Remove": "削除",
+ "Edit templates for each language.": "言語ごとにテンプレートを編集します。"
 }
