@@ -11,10 +11,7 @@ public enum I18n {
     }()
 
     public static func translate(_ language: Language, _ text: String, _ vars: [String: CustomStringConvertible] = [:]) -> String {
-        var result = language == .ja ? (japanese[text] ?? text) : text
-        for (key, value) in vars {
-            result = result.replacingOccurrences(of: "{{\(key)}}", with: value.description)
-        }
-        return result
+        let translated = language == .ja ? (japanese[text] ?? text) : text
+        return TemplateRenderer.render(translated, values: vars.mapValues(\.description))
     }
 }

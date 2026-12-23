@@ -7,6 +7,8 @@ public struct SettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var tab: Tab = .general
     @State private var draftProfile: CLIProfile = .devinCLI
+    @State private var draftTemplates: [Language: [PromptTemplate]] = [:]
+    @State private var draftRepositoryInstructions: [RepositoryInstructionRow] = []
     @State private var loaded = false
 
     public init() {}
@@ -14,16 +16,15 @@ public struct SettingsSheet: View {
     enum Tab {
         case general
         case devinCLI
+        case templates
     }
-
-    private var canSave: Bool { draftProfile.enabled }
 
     public var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(model.translate("Devin CLI")).font(.ui(14, .semibold)).foregroundStyle(Palette.text)
-                    Text(model.translate("Configure Devin CLI authentication and execution defaults."))
+                    Text(model.translate("Devin CLI & Prompt Templates")).font(.ui(14, .semibold)).foregroundStyle(Palette.text)
+                    Text(model.translate("Configure Devin CLI authentication, execution defaults, and prompts."))
                         .font(.ui(12)).foregroundStyle(Palette.textMuted)
                 }
                 Spacer()
@@ -35,6 +36,7 @@ public struct SettingsSheet: View {
             HStack(spacing: 16) {
                 tabButton(.general, model.translate("General"))
                 tabButton(.devinCLI, model.translate("Devin CLI"))
+                tabButton(.templates, model.translate("Prompt Templates"))
                 Spacer()
             }
             .padding(.horizontal, 20).padding(.top, 10)
@@ -46,6 +48,7 @@ public struct SettingsSheet: View {
                     switch tab {
                     case .general: GeneralSettings()
                     case .devinCLI: DevinCLISettings(profile: $draftProfile)
+                    case .templates: TemplatesSettings(templates: $draftTemplates, repositoryInstructions: $draftRepositoryInstructions)
                     }
                 }
                 .padding(20)
@@ -57,22 +60,22 @@ public struct SettingsSheet: View {
 
             Divider()
             HStack {
-                if !canSave {
-                    Text(model.translate("Enable Devin CLI to save.")).font(.ui(11)).foregroundStyle(Palette.danger)
-                }
                 Spacer()
                 Button(model.translate("Cancel")) { dismiss() }
                     .buttonStyle(SecondaryButtonStyle())
                     .keyboardShortcut(.cancelAction)
                 Button(model.translate("Save Changes")) {
                     Task {
-                        await model.saveCLIProfile(draftProfile)
+                        await model.save(
+                            profile: draftProfile,
+                            templates: draftTemplates,
+                            repositoryInstructions: draftRepositoryInstructions.instructionsByRepository
+                        )
                         dismiss()
                     }
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 .keyboardShortcut(.defaultAction)
-                .disabled(!canSave)
             }
             .padding(.horizontal, 20).padding(.vertical, 12)
             .background(Palette.surfaceMuted)
@@ -82,6 +85,10 @@ public struct SettingsSheet: View {
         .onAppear {
             guard !loaded else { return }
             draftProfile = model.settings.cliProfile
+            draftTemplates = model.settings.resolvedTemplates()
+            draftRepositoryInstructions = model.settings.repositoryInstructions
+                .sorted { $0.key < $1.key }
+                .map { RepositoryInstructionRow(repository: $0.key, instructions: $0.value) }
             loaded = true
         }
         .task { await model.refreshCLI() }
@@ -257,7 +264,6 @@ struct DevinCLISettings: View {
             }
             if model.cliStatus == .notInstalled {
                 Text(model.translate("Install Devin CLI, then check again.")).font(.ui(11)).foregroundStyle(Palette.textMuted)
-                codeBlock("brew install --cask devin-cli")
             } else {
                 Text(model.translate("The desktop app will use this CLI to start local agent sessions.")).font(.ui(11)).foregroundStyle(Palette.textMuted)
                 if case .installed(let path) = model.cliStatus {
@@ -327,17 +333,6 @@ struct DevinCLISettings: View {
                     }
                     .buttonStyle(SecondaryButtonStyle(size: .small))
                 }
-                switch model.connectionTest {
-                case .success:
-                    Label(model.translate("Connection successful. Devin CLI is ready."), systemImage: "checkmark.circle.fill")
-                        .font(.ui(11)).foregroundStyle(Palette.success)
-                        .transition(.opacity.combined(with: .offset(y: 4)))
-                case .failure(let message):
-                    Label(model.translate("Connection failed.") + " " + message, systemImage: "xmark.circle.fill")
-                        .font(.ui(11)).foregroundStyle(Palette.danger)
-                case .idle, .testing:
-                    EmptyView()
-                }
             } else {
                 Text(model.translate("Sign in with your Devin account in the terminal. Ferv does not receive or store your token."))
                     .font(.ui(11)).foregroundStyle(Palette.textMuted).fixedSize(horizontal: false, vertical: true)
@@ -354,6 +349,18 @@ struct DevinCLISettings: View {
                 .buttonStyle(PrimaryButtonStyle())
                 .disabled(!isInstalled || model.isSigningIn)
 
+                Button {
+                    Task { await model.testConnection() }
+                } label: {
+                    Label(
+                        model.connectionTest == .testing ? model.translate("Testing…") : model.translate("Test connection"),
+                        systemImage: "arrow.clockwise"
+                    )
+                    .symbolEffect(.rotate, isActive: model.connectionTest == .testing)
+                }
+                .buttonStyle(SecondaryButtonStyle(size: .small))
+                .disabled(!isInstalled || model.connectionTest == .testing)
+
                 if model.signInFailed {
                     Label(model.translate("Sign-in was not completed."), systemImage: "xmark.circle.fill")
                         .font(.ui(11)).foregroundStyle(Palette.danger)
@@ -361,6 +368,17 @@ struct DevinCLISettings: View {
 
                 Text(model.translate("Your Devin role must include the “Use Devin CLI” permission."))
                     .font(.ui(10)).foregroundStyle(Palette.textFaint)
+            }
+            switch model.connectionTest {
+            case .success:
+                Label(model.translate("Connection successful. Devin CLI is ready."), systemImage: "checkmark.circle.fill")
+                    .font(.ui(11)).foregroundStyle(Palette.success)
+                    .transition(.opacity.combined(with: .offset(y: 4)))
+            case .failure(let message):
+                Label(model.translate("Connection failed.") + " " + message, systemImage: "xmark.circle.fill")
+                    .font(.ui(11)).foregroundStyle(Palette.danger)
+            case .idle, .testing:
+                EmptyView()
             }
         }
         .padding(16)

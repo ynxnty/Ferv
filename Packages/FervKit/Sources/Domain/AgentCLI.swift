@@ -45,55 +45,6 @@ public protocol AgentCLI: Sendable {
     func signIn(executablePath: String) async -> Bool
     func signOut(executablePath: String) async -> AgentAuthStatus
     func testConnection(executablePath: String) async -> AgentConnectionResult
-}
-
-public extension CLIProfile {
-    /// Builds the command from the profile's argument template.
-    /// Values are substituted after splitting the template, so spaces and shell
-    /// metacharacters in a value stay inside one argument.
-    func command(promptFile: String, executable: String? = nil) -> AgentCommand {
-        let values = [
-            "model": model,
-            "permission_mode": permissionMode.rawValue,
-            "prompt_file": promptFile,
-        ]
-        var arguments = Self.tokenize(argsTemplate).map { TemplateRenderer.render($0, values: values) }
-        if permissionMode == .autonomous && !arguments.contains("--sandbox") {
-            arguments.append("--sandbox")
-        }
-        return AgentCommand(executable: executable ?? binary, arguments: arguments)
-    }
-
-    /// Splits a template into arguments without invoking a shell.
-    static func tokenize(_ template: String) -> [String] {
-        var tokens: [String] = []
-        var current = ""
-        var quote: Character?
-        var hasToken = false
-
-        for character in template {
-            if let activeQuote = quote {
-                if character == activeQuote {
-                    quote = nil
-                } else {
-                    current.append(character)
-                }
-                hasToken = true
-            } else if character == "\"" || character == "'" {
-                quote = character
-                hasToken = true
-            } else if character.isWhitespace {
-                if hasToken {
-                    tokens.append(current)
-                    current = ""
-                    hasToken = false
-                }
-            } else {
-                current.append(character)
-                hasToken = true
-            }
-        }
-        if hasToken { tokens.append(current) }
-        return tokens
-    }
+    /// Builds the exact executable and arguments for a profile.
+    func command(for profile: CLIProfile, promptFile: String, executablePath: String?) -> AgentCommand
 }

@@ -73,6 +73,52 @@ public struct AgentClient: AgentCLI {
         return await authStatus(executablePath: executablePath)
     }
 
+    public func command(for profile: CLIProfile, promptFile: String, executablePath: String?) -> AgentCommand {
+        let values = [
+            "model": profile.model,
+            "permission_mode": profile.permissionMode.rawValue,
+            "prompt_file": promptFile,
+        ]
+        var arguments = Self.tokenize(profile.argsTemplate).map { TemplateRenderer.render($0, values: values) }
+        if profile.permissionMode == .autonomous && !arguments.contains("--sandbox") {
+            arguments.append("--sandbox")
+        }
+        return AgentCommand(executable: executablePath ?? profile.binary, arguments: arguments)
+    }
+
+    /// Splits a template into arguments without invoking a shell.
+    static func tokenize(_ template: String) -> [String] {
+        var tokens: [String] = []
+        var current = ""
+        var quote: Character?
+        var hasToken = false
+
+        for character in template {
+            if let activeQuote = quote {
+                if character == activeQuote {
+                    quote = nil
+                } else {
+                    current.append(character)
+                }
+                hasToken = true
+            } else if character == "\"" || character == "'" {
+                quote = character
+                hasToken = true
+            } else if character.isWhitespace {
+                if hasToken {
+                    tokens.append(current)
+                    current = ""
+                    hasToken = false
+                }
+            } else {
+                current.append(character)
+                hasToken = true
+            }
+        }
+        if hasToken { tokens.append(current) }
+        return tokens
+    }
+
     public func testConnection(executablePath: String) async -> AgentConnectionResult {
         let output = await run(executablePath, ["models", "list"])
         if output.exitCode == 0 { return .success }

@@ -2,7 +2,8 @@ import Domain
 import Foundation
 import Observation
 
-/// Holds the user's settings and saves every change as soon as it is made.
+/// Holds the user's settings. Language and appearance save immediately; the CLI
+/// profile, prompt templates, and repository instructions save when the sheet saves them.
 @MainActor
 @Observable
 public final class SettingsModel {
@@ -55,10 +56,19 @@ public final class SettingsModel {
         I18n.translate(settings.language, text, vars)
     }
 
-    public func saveCLIProfile(_ profile: CLIProfile) async {
+    public func save(
+        profile: CLIProfile,
+        templates: [Language: [PromptTemplate]],
+        repositoryInstructions: [String: String]
+    ) async {
+        let profileChanged = profile != settings.cliProfile
         settings.cliProfile = profile
+        settings.templates = templates
+        settings.repositoryInstructions = repositoryInstructions
         repository.save(settings)
-        await refreshCLI()
+        if profileChanged {
+            await refreshCLI()
+        }
     }
 
     public func refreshCLI() async {
@@ -86,8 +96,12 @@ public final class SettingsModel {
             isSigningIn = false
             return
         }
+        var cancelled = false
         for attempt in 0..<Self.signInPollAttempts {
-            if Task.isCancelled { break }
+            if Task.isCancelled {
+                cancelled = true
+                break
+            }
             let status = await agentClient.authStatus(executablePath: path)
             if status == .signedIn {
                 authStatus = .signedIn
@@ -97,11 +111,12 @@ public final class SettingsModel {
                 do {
                     try await Task.sleep(for: Self.signInPollInterval)
                 } catch {
+                    cancelled = true
                     break
                 }
             }
         }
-        if authStatus != .signedIn { signInFailed = true }
+        if !cancelled && authStatus != .signedIn { signInFailed = true }
         isSigningIn = false
     }
 
@@ -124,13 +139,13 @@ public final class SettingsModel {
     }
 
     public func command(for profile: CLIProfile, promptFile: String) -> AgentCommand {
-        let executable: String
-        if case .installed(let path) = cliStatus {
+        let executable: String?
+        if profile.binary == settings.cliProfile.binary, case .installed(let path) = cliStatus {
             executable = path
         } else {
-            executable = profile.binary
+            executable = nil
         }
-        return profile.command(promptFile: promptFile, executable: executable)
+        return agentClient.command(for: profile, promptFile: promptFile, executablePath: executable)
     }
 
     public func commandPreview(for profile: CLIProfile, promptFile: String = "/tmp/prompt.md") -> String {
