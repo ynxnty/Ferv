@@ -44,18 +44,19 @@ public struct AgentClient: AgentCLI {
 
         if expanded.contains("/") {
             let path = URL(fileURLWithPath: expanded).standardizedFileURL.path
-            return isExecutable(path) ? path : nil
+            return ExecutableLocator.isExecutable(path) ? path : nil
         }
 
-        for directory in searchDirectories() {
-            let candidate = URL(fileURLWithPath: directory).appendingPathComponent(expanded).path
-            if isExecutable(candidate) { return candidate }
-        }
-        return nil
+        return ExecutableLocator.locate(
+            expanded,
+            environment: environment,
+            homeDirectory: homeDirectory,
+            extraDirectories: appBundleDirectories + homebrewDirectories
+        )
     }
 
     public func authStatus(executablePath: String) async -> AgentAuthStatus {
-        let output = await run(executablePath, ["auth", "status"])
+        let output = await ProcessRunner.run(executablePath, ["auth", "status"])
         if output.launchFailed { return .unknown }
         let firstLine = output.standardOutput
             .split(whereSeparator: \.isNewline)
@@ -69,7 +70,7 @@ public struct AgentClient: AgentCLI {
     }
 
     public func signOut(executablePath: String) async -> AgentAuthStatus {
-        _ = await run(executablePath, ["auth", "logout"])
+        _ = await ProcessRunner.run(executablePath, ["auth", "logout"])
         return await authStatus(executablePath: executablePath)
     }
 
@@ -120,71 +121,16 @@ public struct AgentClient: AgentCLI {
     }
 
     public func testConnection(executablePath: String) async -> AgentConnectionResult {
-        let output = await run(executablePath, ["models", "list"])
+        let output = await ProcessRunner.run(executablePath, ["models", "list"])
         if output.exitCode == 0 { return .success }
         let message = firstLine(output.standardError) ?? firstLine(output.standardOutput) ?? "Devin CLI returned an error."
         return .failure(message)
-    }
-
-    private func searchDirectories() -> [String] {
-        var directories: [String] = []
-        if let path = environment["PATH"] {
-            directories += path.split(separator: ":").map(String.init).filter { !$0.isEmpty }
-        }
-        directories += appBundleDirectories.map(\.path)
-        directories += homebrewDirectories.map(\.path)
-        directories.append(homeDirectory.appendingPathComponent(".local/bin").path)
-        return directories
-    }
-
-    private func isExecutable(_ path: String) -> Bool {
-        var isDirectory: ObjCBool = false
-        return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory)
-            && !isDirectory.boolValue
-            && FileManager.default.isExecutableFile(atPath: path)
     }
 
     private func firstLine(_ text: String) -> String? {
         text.split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .first { !$0.isEmpty }
-    }
-
-    private struct ProcessOutput: Sendable {
-        let exitCode: Int32
-        let standardOutput: String
-        let standardError: String
-        var launchFailed = false
-    }
-
-    private func run(_ executablePath: String, _ arguments: [String]) async -> ProcessOutput {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: executablePath)
-        process.arguments = arguments
-        process.standardInput = FileHandle.nullDevice
-        let outputPipe = Pipe()
-        let errorPipe = Pipe()
-        process.standardOutput = outputPipe
-        process.standardError = errorPipe
-
-        do {
-            try process.run()
-            async let outputData = readToEnd(outputPipe.fileHandleForReading)
-            async let errorData = readToEnd(errorPipe.fileHandleForReading)
-            let (output, error) = await (outputData, errorData)
-            process.waitUntilExit()
-            return ProcessOutput(
-                exitCode: process.terminationStatus,
-                standardOutput: String(decoding: output, as: UTF8.self),
-                standardError: String(decoding: error, as: UTF8.self)
-            )
-        } catch {
-            return ProcessOutput(exitCode: -1, standardOutput: "", standardError: error.localizedDescription, launchFailed: true)
-        }
-    }
-
-    private func readToEnd(_ handle: FileHandle) async -> Data {
-        (try? await handle.readToEnd()) ?? Data()
     }
 
     /// Opens Terminal so the user completes the CLI's manual sign-in flow on its own screen.

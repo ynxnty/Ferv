@@ -1,5 +1,6 @@
 import AgentClient
 import DesignSystem
+import GitHubClient
 import Persistence
 import SettingsFeature
 import SwiftUI
@@ -9,7 +10,11 @@ struct FervApp: App {
     @State private var settings: SettingsModel
 
     init() {
-        _settings = State(initialValue: SettingsModel(repository: UserDefaultsSettingsRepository(), agentClient: AgentClient()))
+        _settings = State(initialValue: SettingsModel(
+            repository: UserDefaultsSettingsRepository(),
+            agentClient: AgentClient(),
+            github: GitHubClient()
+        ))
     }
 
     var body: some Scene {
