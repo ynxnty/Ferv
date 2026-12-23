@@ -297,5 +297,14 @@
  "GitHub does not provide this diff.": "この差分は GitHub から取得できません。",
  "This item could not be loaded.": "この項目を読み込めませんでした。",
  "Approved": "承認済み",
- "Awaiting review": "レビュー待ち"
+ "Awaiting review": "レビュー待ち",
+ "{{branch}} is not a valid branch name.": "{{branch}} はブランチ名として使えません。",
+ "The branch {{branch}} already exists.": "ブランチ {{branch}} はすでに存在します。",
+ "No remote of the local clone points to this GitHub repository.": "ローカルのリポジトリに、この GitHub リポジトリを指す remote がありません。",
+ "The worktree has work that is not saved elsewhere.": "worktree に、ほかの場所に保存されていない作業があります。",
+ "Remove this worktree?": "この worktree を削除しますか?",
+ "The branch {{branch}} is kept, but uncommitted changes will be lost.": "ブランチ {{branch}} は残りますが、未コミットの変更は失われます。",
+ "Uncommitted changes ({{count}})": "未コミットの変更({{count}})",
+ "Commits not pushed ({{count}})": "未 push のコミット({{count}})",
+ "The branch {{branch}} is kept, but its commits exist only on this Mac.": "ブランチ {{branch}} は残りますが、コミットはこの Mac にしかありません。"
 }

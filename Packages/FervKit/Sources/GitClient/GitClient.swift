@@ -3,7 +3,7 @@ import Foundation
 
 /// Implements Domain's Git protocol by running the system `git`.
 public struct GitClient: Git {
-    private let gitExecutable: String
+    let gitExecutable: String
 
     public init(gitExecutable: String = "/usr/bin/git") {
         self.gitExecutable = gitExecutable
