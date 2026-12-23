@@ -1,3 +1,4 @@
+import AgentClient
 import DesignSystem
 import Persistence
 import SettingsFeature
@@ -8,7 +9,7 @@ struct FervApp: App {
     @State private var settings: SettingsModel
 
     init() {
-        _settings = State(initialValue: SettingsModel(repository: UserDefaultsSettingsRepository()))
+        _settings = State(initialValue: SettingsModel(repository: UserDefaultsSettingsRepository(), agentClient: AgentClient()))
     }
 
     var body: some Scene {

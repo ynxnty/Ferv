@@ -18,11 +18,58 @@ private final class InMemorySettingsRepository: SettingsRepository {
     }
 }
 
+private actor FakeAgentCLI: AgentCLI {
+    private var executablePath: String?
+    private var authResult: AgentAuthStatus
+    private var connectionResult: AgentConnectionResult
+    private var signedOutResult: AgentAuthStatus
+    private var signInChangesAuth: Bool
+    private var signInPaths: [String] = []
+    private var signOutCalls = 0
+
+    init(
+        executablePath: String? = nil,
+        authResult: AgentAuthStatus = .signedOut,
+        connectionResult: AgentConnectionResult = .success,
+        signedOutResult: AgentAuthStatus = .signedOut,
+        signInChangesAuth: Bool = true
+    ) {
+        self.executablePath = executablePath
+        self.authResult = authResult
+        self.connectionResult = connectionResult
+        self.signedOutResult = signedOutResult
+        self.signInChangesAuth = signInChangesAuth
+    }
+
+    func setExecutablePath(_ path: String?) { executablePath = path }
+    func setAuthResult(_ status: AgentAuthStatus) { authResult = status }
+    func setConnectionResult(_ result: AgentConnectionResult) { connectionResult = result }
+    func setSignedOutResult(_ status: AgentAuthStatus) { signedOutResult = status }
+    func recordedSignInPaths() -> [String] { signInPaths }
+    func recordedSignOutCalls() -> Int { signOutCalls }
+
+    func locateExecutable(preferredPath: String?) async -> String? { executablePath }
+    func authStatus(executablePath: String) async -> AgentAuthStatus { authResult }
+
+    func signIn(executablePath: String) async {
+        signInPaths.append(executablePath)
+        if signInChangesAuth { authResult = .signedIn }
+    }
+
+    func signOut(executablePath: String) async -> AgentAuthStatus {
+        signOutCalls += 1
+        authResult = signedOutResult
+        return signedOutResult
+    }
+
+    func testConnection(executablePath: String) async -> AgentConnectionResult { connectionResult }
+}
+
 @MainActor
 @Test func modelLoadsPersistedSettings() {
     let repository = InMemorySettingsRepository(saved: Settings(language: .ja, appearance: .dark))
 
-    let model = SettingsModel(repository: repository)
+    let model = SettingsModel(repository: repository, agentClient: FakeAgentCLI())
 
     #expect(model.settings.language == .ja)
     #expect(model.settings.appearance == .dark)
@@ -31,7 +78,7 @@ private final class InMemorySettingsRepository: SettingsRepository {
 @MainActor
 @Test func changingLanguageUpdatesTranslationsAndSaves() {
     let repository = InMemorySettingsRepository()
-    let model = SettingsModel(repository: repository)
+    let model = SettingsModel(repository: repository, agentClient: FakeAgentCLI())
 
     model.setLanguage(.ja)
 
@@ -44,11 +91,110 @@ private final class InMemorySettingsRepository: SettingsRepository {
 @MainActor
 @Test func changingAppearanceIsRestoredAfterRelaunch() {
     let repository = InMemorySettingsRepository()
-    let model = SettingsModel(repository: repository)
+    let model = SettingsModel(repository: repository, agentClient: FakeAgentCLI())
 
     model.toggleAppearance()
     #expect(model.settings.appearance == .dark)
 
-    let relaunched = SettingsModel(repository: repository)
+    let relaunched = SettingsModel(repository: repository, agentClient: FakeAgentCLI())
     #expect(relaunched.settings.appearance == .dark)
+}
+
+@MainActor
+@Test func refreshReportsNotInstalled() async {
+    let model = SettingsModel(repository: InMemorySettingsRepository(), agentClient: FakeAgentCLI())
+
+    await model.refreshCLI()
+
+    #expect(model.cliStatus == .notInstalled)
+    #expect(model.authStatus == .unknown)
+}
+
+@MainActor
+@Test func refreshReportsInstalledPathAndSignedInState() async {
+    let agent = FakeAgentCLI(executablePath: "/Applications/Devin.app/devin", authResult: .signedIn)
+    let model = SettingsModel(repository: InMemorySettingsRepository(), agentClient: agent)
+
+    await model.refreshCLI()
+
+    #expect(model.cliStatus == .installed(path: "/Applications/Devin.app/devin"))
+    #expect(model.authStatus == .signedIn)
+}
+
+@MainActor
+@Test func signInRefreshesUntilTheCLIReportsSignedIn() async {
+    let path = "/Applications/Devin.app/devin"
+    let agent = FakeAgentCLI(executablePath: path, authResult: .signedOut, signInChangesAuth: true)
+    let model = SettingsModel(repository: InMemorySettingsRepository(), agentClient: agent)
+    await model.refreshCLI()
+
+    await model.signIn()
+
+    #expect(model.authStatus == .signedIn)
+    #expect(!model.isSigningIn)
+    #expect(await agent.recordedSignInPaths() == [path])
+}
+
+@MainActor
+@Test func signOutUsesTheCLIResult() async {
+    let path = "/Applications/Devin.app/devin"
+    let agent = FakeAgentCLI(executablePath: path, authResult: .signedIn, signedOutResult: .signedOut)
+    let model = SettingsModel(repository: InMemorySettingsRepository(), agentClient: agent)
+    await model.refreshCLI()
+
+    await model.signOut()
+
+    #expect(model.authStatus == .signedOut)
+    #expect(await agent.recordedSignOutCalls() == 1)
+}
+
+@MainActor
+@Test func connectionTestShowsSuccessAndFailure() async {
+    let path = "/Applications/Devin.app/devin"
+    let agent = FakeAgentCLI(executablePath: path, authResult: .signedIn)
+    let model = SettingsModel(repository: InMemorySettingsRepository(), agentClient: agent)
+    await model.refreshCLI()
+
+    await model.testConnection()
+    #expect(model.connectionTest == .success)
+
+    await agent.setConnectionResult(.failure("Error: Not logged in."))
+    await model.testConnection()
+    #expect(model.connectionTest == .failure("Error: Not logged in."))
+}
+
+@MainActor
+@Test func savingProfilePersistsItAndDetectsUsingTheNewBinary() async {
+    let repository = InMemorySettingsRepository()
+    let agent = FakeAgentCLI(executablePath: "/opt/bin/custom-devin", authResult: .signedIn)
+    let model = SettingsModel(repository: repository, agentClient: agent)
+    var profile = CLIProfile.devinCLI
+    profile.binary = "custom-devin"
+    profile.model = "swe-3"
+    profile.permissionMode = .autonomous
+
+    await model.saveCLIProfile(profile)
+
+    #expect(repository.saved.cliProfile == profile)
+    #expect(model.cliStatus == .installed(path: "/opt/bin/custom-devin"))
+    #expect(model.authStatus == .signedIn)
+}
+
+@MainActor
+@Test func commandPreviewUsesResolvedPathAndKeepsValuesInOneArgument() async {
+    let path = "/Applications/Devin.app/devin"
+    let agent = FakeAgentCLI(executablePath: path, authResult: .signedOut)
+    let model = SettingsModel(repository: InMemorySettingsRepository(), agentClient: agent)
+    await model.refreshCLI()
+    var profile = CLIProfile.devinCLI
+    profile.model = "my model; rm -rf /"
+    profile.permissionMode = .autonomous
+
+    let command = model.command(for: profile, promptFile: "/tmp/my prompt.md")
+
+    #expect(command.executable == path)
+    #expect(command.arguments.contains("my model; rm -rf /"))
+    #expect(command.arguments.contains("/tmp/my prompt.md"))
+    #expect(command.arguments.contains("--sandbox"))
+    #expect(model.commandPreview(for: profile, promptFile: "/tmp/my prompt.md") == command.preview)
 }
