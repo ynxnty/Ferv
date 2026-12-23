@@ -660,3 +660,15 @@ private func recordedArguments(_ log: URL) throws -> [String] {
         "api", "-i", "repos/acme/web/issues", "--method", "POST", "--raw-field", "title=Crash", "--raw-field", "body=Steps\n- one",
     ])
 }
+
+@Test func namesTheFieldWhenGitHubGivesNoExplanation() async throws {
+    let root = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (client, _) = try makeRecordingClient(
+        directory: root, status: "422 Unprocessable Entity",
+        body: #"{"message":"Validation Failed","errors":[{"resource":"PullRequest","field":"head","code":"invalid"}],"status":"422"}"#
+    )
+    await #expect(throws: GitHubAPIError.server("Validation Failed: head: invalid")) {
+        _ = try await client.createPullRequest(NewPullRequest(title: "T", body: "", source: "gone", target: "main"), in: "acme/web")
+    }
+}
