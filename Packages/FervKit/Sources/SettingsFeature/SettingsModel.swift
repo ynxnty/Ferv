@@ -56,9 +56,31 @@ public final class SettingsModel {
     }
 
     public func saveCLIProfile(_ profile: CLIProfile) async {
+        await save(
+            profile: profile,
+            templates: settings.templates,
+            repositoryInstructions: settings.repositoryInstructions
+        )
+    }
+
+    public func save(
+        profile: CLIProfile,
+        templates: [Language: [PromptTemplate]],
+        repositoryInstructions: [String: String]
+    ) async {
         settings.cliProfile = profile
+        settings.templates = templates
+        settings.repositoryInstructions = repositoryInstructions
         repository.save(settings)
         await refreshCLI()
+    }
+
+    public func templates(for language: Language) -> [PromptTemplate] {
+        settings.templates(for: language)
+    }
+
+    public func additionalInstructions(for repository: String) -> String {
+        settings.additionalInstructions(for: repository)
     }
 
     public func refreshCLI() async {

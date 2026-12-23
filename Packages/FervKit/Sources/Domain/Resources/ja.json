@@ -251,5 +251,11 @@
  "Sign in": "サインイン",
  "Sign in with your Devin account in the terminal. Ferv does not receive or store your token.": "ターミナルでDevinアカウントにサインインします。Fervはトークンを受け取り・保存しません。",
  "Connection failed.": "接続に失敗しました。",
- "Sign-in was not completed.": "サインインが完了しませんでした。"
+ "Sign-in was not completed.": "サインインが完了しませんでした。",
+ "Edit templates for the current display language.": "現在の表示言語のテンプレートを編集します。",
+ "Repository Additional Instructions": "リポジトリごとの追加指示",
+ "Additional instructions are appended to the end of prompts for this repository.": "追加指示は、このリポジトリのプロンプトの末尾に付きます。",
+ "Additional instructions...": "追加指示を入力...",
+ "Add repository": "リポジトリを追加",
+ "Remove": "削除"
 }

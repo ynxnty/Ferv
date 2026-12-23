@@ -19,19 +19,25 @@ public struct Settings: Codable, Equatable, Sendable {
     public var language: Language
     public var appearance: Appearance
     public var cliProfile: CLIProfile
+    public var templates: [Language: [PromptTemplate]]
+    public var repositoryInstructions: [String: String]
 
     public init(
         language: Language = .en,
         appearance: Appearance = .light,
-        cliProfile: CLIProfile = .devinCLI
+        cliProfile: CLIProfile = .devinCLI,
+        templates: [Language: [PromptTemplate]] = DefaultPromptTemplates.templatesByLanguage,
+        repositoryInstructions: [String: String] = [:]
     ) {
         self.language = language
         self.appearance = appearance
         self.cliProfile = cliProfile
+        self.templates = templates
+        self.repositoryInstructions = repositoryInstructions
     }
 
     private enum CodingKeys: String, CodingKey {
-        case language, appearance, cliProfile
+        case language, appearance, cliProfile, templates, repositoryInstructions
     }
 
     public init(from decoder: Decoder) throws {
@@ -39,6 +45,9 @@ public struct Settings: Codable, Equatable, Sendable {
         language = try container.decodeIfPresent(Language.self, forKey: .language) ?? .en
         appearance = try container.decodeIfPresent(Appearance.self, forKey: .appearance) ?? .light
         cliProfile = try container.decodeIfPresent(CLIProfile.self, forKey: .cliProfile) ?? .devinCLI
+        templates = try container.decodeIfPresent([Language: [PromptTemplate]].self, forKey: .templates)
+            ?? DefaultPromptTemplates.templatesByLanguage
+        repositoryInstructions = try container.decodeIfPresent([String: String].self, forKey: .repositoryInstructions) ?? [:]
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -46,6 +55,16 @@ public struct Settings: Codable, Equatable, Sendable {
         try container.encode(language, forKey: .language)
         try container.encode(appearance, forKey: .appearance)
         try container.encode(cliProfile, forKey: .cliProfile)
+        try container.encode(templates, forKey: .templates)
+        try container.encode(repositoryInstructions, forKey: .repositoryInstructions)
+    }
+
+    public func templates(for language: Language) -> [PromptTemplate] {
+        templates[language] ?? DefaultPromptTemplates.templates(for: language)
+    }
+
+    public func additionalInstructions(for repository: String) -> String {
+        repositoryInstructions[repository] ?? ""
     }
 }
 

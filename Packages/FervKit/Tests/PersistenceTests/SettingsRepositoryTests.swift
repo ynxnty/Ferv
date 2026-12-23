@@ -13,7 +13,14 @@ private func makeDefaults() -> (UserDefaults, String) {
     defer { defaults.removePersistentDomain(forName: suite) }
 
     let repository = UserDefaultsSettingsRepository(defaults: defaults)
-    let settings = Settings(language: .ja, appearance: .dark)
+    var templates = DefaultPromptTemplates.templatesByLanguage
+    templates[.en]?[0].body = "Edited {{id}}"
+    let settings = Settings(
+        language: .ja,
+        appearance: .dark,
+        templates: templates,
+        repositoryInstructions: ["acme/web": "Use tabs."]
+    )
     repository.save(settings)
 
     #expect(UserDefaultsSettingsRepository(defaults: defaults).load() == settings)

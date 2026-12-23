@@ -199,6 +199,30 @@ private actor FakeAgentCLI: AgentCLI {
 }
 
 @MainActor
+@Test func savingTemplatesAndRepositoryInstructionsPersistsBothLanguages() async {
+    let repository = InMemorySettingsRepository()
+    let model = SettingsModel(repository: repository, agentClient: FakeAgentCLI())
+    var templates = DefaultPromptTemplates.templatesByLanguage
+    templates[.en]?[0].body = "English {{id}}"
+    templates[.ja]?[0].body = "日本語 {{id}}"
+
+    await model.save(
+        profile: model.settings.cliProfile,
+        templates: templates,
+        repositoryInstructions: ["acme/web": "Use tabs."]
+    )
+
+    #expect(repository.saved.templates[.en]?[0].body == "English {{id}}")
+    #expect(repository.saved.templates[.ja]?[0].body == "日本語 {{id}}")
+    #expect(repository.saved.repositoryInstructions == ["acme/web": "Use tabs."])
+
+    let relaunched = SettingsModel(repository: repository, agentClient: FakeAgentCLI())
+    #expect(relaunched.templates(for: .ja)[0].body == "日本語 {{id}}")
+    #expect(relaunched.additionalInstructions(for: "acme/web") == "Use tabs.")
+    #expect(relaunched.additionalInstructions(for: "acme/api") == "")
+}
+
+@MainActor
 @Test func commandPreviewUsesResolvedPathAndKeepsValuesInOneArgument() async {
     let path = "/Applications/Devin.app/devin"
     let agent = FakeAgentCLI(executablePath: path, authResult: .signedOut)

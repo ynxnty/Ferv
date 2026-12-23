@@ -10,6 +10,8 @@ import Testing
     #expect(settings.language == .ja)
     #expect(settings.appearance == .dark)
     #expect(settings.cliProfile == .devinCLI)
+    #expect(settings.templates == DefaultPromptTemplates.templatesByLanguage)
+    #expect(settings.repositoryInstructions.isEmpty)
 }
 
 @Test func settingsRoundTripIncludesCLIProfile() throws {
@@ -22,7 +24,15 @@ import Testing
         permissionMode: .autonomous,
         enabled: false
     )
-    let settings = Settings(language: .ja, appearance: .dark, cliProfile: profile)
+    var templates = DefaultPromptTemplates.templatesByLanguage
+    templates[.ja]?[0].body = "カスタム本文 {{id}}"
+    let settings = Settings(
+        language: .ja,
+        appearance: .dark,
+        cliProfile: profile,
+        templates: templates,
+        repositoryInstructions: ["acme/web": "Use tabs."]
+    )
 
     let data = try JSONEncoder().encode(settings)
     let decoded = try JSONDecoder().decode(Settings.self, from: data)
