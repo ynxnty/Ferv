@@ -15,15 +15,18 @@ struct FervApp: App {
     @State private var repositories: RepositoryModel
     @State private var workItems: WorkItemModel
     @State private var worktrees: WorktreeModel
+    @State private var sessions: SessionModel
 
     init() {
         let github = GitHubClient()
         let git = GitClient()
-        _settings = State(initialValue: SettingsModel(
+        let settings = SettingsModel(
             repository: UserDefaultsSettingsRepository(),
             agentClient: AgentClient(),
             github: github
-        ))
+        )
+        let worktrees = WorktreeModel(git: git, store: UserDefaultsWorktreeStore())
+        _settings = State(initialValue: settings)
         _repositories = State(initialValue: RepositoryModel(
             store: UserDefaultsRepositoryStore(),
             git: git,
@@ -33,7 +36,13 @@ struct FervApp: App {
             github: github,
             cache: FileWorkItemCache()
         ))
-        _worktrees = State(initialValue: WorktreeModel(git: git, store: UserDefaultsWorktreeStore()))
+        _worktrees = State(initialValue: worktrees)
+        _sessions = State(initialValue: SessionModel(
+            settings: settings.settings,
+            worktrees: worktrees,
+            git: git,
+            draftStore: UserDefaultsSessionDraftStore()
+        ))
     }
 
     var body: some Scene {
@@ -43,6 +52,7 @@ struct FervApp: App {
                 .environment(repositories)
                 .environment(workItems)
                 .environment(worktrees)
+                .environment(sessions)
                 .preferredColorScheme(settings.colorScheme)
                 .frame(minWidth: 1100, minHeight: 680)
         }

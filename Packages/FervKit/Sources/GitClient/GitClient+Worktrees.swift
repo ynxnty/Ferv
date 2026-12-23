@@ -32,6 +32,11 @@ extension GitClient: GitWorktrees {
         return worktrees.filter { FileManager.default.fileExists(atPath: $0.path) }
     }
 
+    public func branches(in repository: Repository) async throws -> Set<String> {
+        let names = try await output(["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"], at: repository.localPath)
+        return Set(names.split(separator: "\n").map(String.init))
+    }
+
     public func unsavedWork(inWorktree path: String) async throws -> UnsavedWork {
         let status = try await output(["status", "--porcelain", "-z", "--untracked-files=all", "--no-renames"], at: path)
         let commits = try await output(["log", "--format=%h %s", "HEAD", "--not", "--remotes"], at: path)

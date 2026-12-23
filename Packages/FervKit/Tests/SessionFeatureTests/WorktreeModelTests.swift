@@ -13,8 +13,10 @@ actor FakeWorktrees: GitWorktrees {
     var existing: [GitWorktree] = []
     var unsaved: [String: UnsavedWork] = [:]
     var failure: GitError?
+    var branches: Set<String> = ["main"]
     private(set) var discarded: [Bool] = []
 
+    func set(branches: Set<String>) { self.branches = branches }
     func set(existing: [GitWorktree]) { self.existing = existing }
     func set(unsaved: UnsavedWork, at path: String) { self.unsaved[path] = unsaved }
     func set(failure: GitError?) { self.failure = failure }
@@ -30,6 +32,8 @@ actor FakeWorktrees: GitWorktrees {
         if let failure { throw failure }
         return existing
     }
+
+    func branches(in repository: Repository) async throws -> Set<String> { branches.union(existing.compactMap(\.branch)) }
 
     func unsavedWork(inWorktree path: String) async throws -> UnsavedWork { unsaved[path] ?? UnsavedWork() }
 

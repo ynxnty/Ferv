@@ -272,6 +272,27 @@ public struct RowButtonStyle: ButtonStyle {
     }
 }
 
+/// One of several choices shown side by side.
+public struct ChoiceButtonStyle: ButtonStyle {
+    let active: Bool
+
+    public init(active: Bool) {
+        self.active = active
+    }
+
+    public func makeBody(configuration: Configuration) -> some View {
+        StyledButton(configuration: configuration) { hovering, _ in
+            configuration.label
+                .font(.ui(12, .medium))
+                .padding(.horizontal, 10)
+                .frame(height: 26)
+                .foregroundStyle(active ? Palette.onPrimary : Palette.textSecondary)
+                .background(RoundedRectangle(cornerRadius: 6).fill(active ? Palette.primary : (hovering ? Palette.hover : Palette.surface)))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(active ? Palette.primary : Palette.border))
+        }
+    }
+}
+
 /// A sidebar entry with an icon and a count.
 public struct SidebarRow: View {
     let icon: String

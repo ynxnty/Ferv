@@ -306,5 +306,11 @@
  "The branch {{branch}} is kept, but uncommitted changes will be lost.": "ブランチ {{branch}} は残りますが、未コミットの変更は失われます。",
  "Uncommitted changes ({{count}})": "未コミットの変更({{count}})",
  "Commits not pushed ({{count}})": "未 push のコミット({{count}})",
- "The branch {{branch}} is kept, but its commits exist only on this Mac.": "ブランチ {{branch}} は残りますが、コミットはこの Mac にしかありません。"
+ "The branch {{branch}} is kept, but its commits exist only on this Mac.": "ブランチ {{branch}} は残りますが、コミットはこの Mac にしかありません。",
+ "Write a prompt to run the session.": "実行するにはプロンプトを入力してください。",
+ "Enter a branch name.": "ブランチ名を入力してください。",
+ "Replace your edited prompt?": "編集したプロンプトを置き換えますか?",
+ "Replace": "置き換える",
+ "Choosing a preset discards the text you wrote.": "プリセットを選ぶと、入力した内容は破棄されます。",
+ "Model": "モデル"
 }

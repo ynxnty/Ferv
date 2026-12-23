@@ -61,6 +61,7 @@ private struct Sandbox {
     #expect(sandbox.exists(worktree.path + "/README.md"))
     #expect(try await sandbox.run("status", "--porcelain") == "")
     #expect(try await sandbox.client.worktrees(in: sandbox.repository) == [worktree])
+    #expect(try await sandbox.client.branches(in: sandbox.repository) == ["trunk", "feat/issue-4"])
 
     // Creating another one does not register the exclusion twice.
     let second = try await sandbox.client.createWorktree(named: "issue-4", branch: "other", in: sandbox.repository)

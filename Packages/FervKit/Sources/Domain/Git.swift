@@ -54,6 +54,8 @@ public protocol GitWorktrees: Sendable {
     func createWorktree(named name: String, branch: String, in repository: Repository) async throws -> GitWorktree
     /// Lists the linked worktrees whose folder still exists.
     func worktrees(in repository: Repository) async throws -> [GitWorktree]
+    /// Names of the local branches.
+    func branches(in repository: Repository) async throws -> Set<String>
     func unsavedWork(inWorktree path: String) async throws -> UnsavedWork
     /// Removes a worktree and keeps its branch. Throws `unsavedWork` unless discarding it is allowed.
     func removeWorktree(at path: String, in repository: Repository, discardingUnsavedWork: Bool) async throws

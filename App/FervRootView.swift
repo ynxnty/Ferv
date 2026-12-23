@@ -11,6 +11,7 @@ struct FervRootView: View {
     @Environment(RepositoryModel.self) private var repositories
     @Environment(WorkItemModel.self) private var workItems
     @Environment(WorktreeModel.self) private var worktrees
+    @Environment(SessionModel.self) private var sessions
     @Environment(\.scenePhase) private var scenePhase
     @State private var settingsOpen = false
 
@@ -66,6 +67,9 @@ struct FervRootView: View {
             workItems.language = language
             worktrees.language = language
         }
+        .onChange(of: model.settings) { _, settings in
+            sessions.settings = settings
+        }
         .task {
             await repositories.refreshOpenCounts()
         }
@@ -91,6 +95,20 @@ struct FervRootView: View {
         slots.metadata = { item in
             guard let repository = repositories.repository(named: item.id.repository) else { return AnyView(EmptyView()) }
             return AnyView(WorkspaceSection(item: item.id, repository: repository))
+        }
+        slots.actions = { item in
+            guard item.kind == .issue, let repository = repositories.repository(named: item.id.repository) else {
+                return AnyView(EmptyView())
+            }
+            return AnyView(AssignButton(item: item, repository: repository) {
+                settingsOpen = true
+            } onAssign: {
+                workItems.detailTab = .session
+            })
+        }
+        slots.session = { item in
+            guard item.kind == .issue, let repository = repositories.repository(named: item.id.repository) else { return nil }
+            return AnyView(SessionTab(item: item, repository: repository) { settingsOpen = true })
         }
         return slots
     }
