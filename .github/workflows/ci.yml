@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: Package and design checks
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check target dependencies
+        run: scripts/check-architecture.py
+      - name: Build and check imports
+        run: swift build --package-path Packages/FervKit --build-tests --explicit-target-dependency-import-check error
+      - name: Test
+        run: swift test --package-path Packages/FervKit
+      - name: Confirm the checks reject violations
+        run: scripts/test-checks.sh
+
+  app:
+    name: App
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        run: xcodebuild build -project Ferv.xcodeproj -scheme Ferv -destination 'platform=macOS' -derivedDataPath build
+      - name: Launch and wait for the window
+        run: |
+          build/Build/Products/Debug/Ferv.app/Contents/MacOS/Ferv &
+          swift scripts/wait-for-window.swift $!
