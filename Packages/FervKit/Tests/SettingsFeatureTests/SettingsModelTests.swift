@@ -76,11 +76,27 @@ private actor FakeAgentCLI: AgentCLI {
     }
 }
 
+private actor FakeGitHub: GitHub {
+    private var state: GitHubConnectionState
+    private var currentToken: GitHubToken?
+
+    init(state: GitHubConnectionState = .connected(username: "octocat"), token: GitHubToken? = nil) {
+        self.state = state
+        self.currentToken = token
+    }
+
+    func setState(_ state: GitHubConnectionState) { self.state = state }
+
+    func locateExecutable() async -> String? { "/opt/homebrew/bin/gh" }
+    func connection() async -> GitHubConnectionState { state }
+    func token() async -> GitHubToken? { currentToken }
+}
+
 @MainActor
 @Test func modelLoadsPersistedSettings() {
     let repository = InMemorySettingsRepository(saved: Settings(language: .ja, appearance: .dark))
 
-    let model = SettingsModel(repository: repository, agentClient: FakeAgentCLI())
+    let model = SettingsModel(repository: repository, agentClient: FakeAgentCLI(), github: FakeGitHub())
 
     #expect(model.settings.language == .ja)
     #expect(model.settings.appearance == .dark)
@@ -89,7 +105,7 @@ private actor FakeAgentCLI: AgentCLI {
 @MainActor
 @Test func changingLanguageUpdatesTranslationsAndSaves() {
     let repository = InMemorySettingsRepository()
-    let model = SettingsModel(repository: repository, agentClient: FakeAgentCLI())
+    let model = SettingsModel(repository: repository, agentClient: FakeAgentCLI(), github: FakeGitHub())
 
     model.setLanguage(.ja)
 
@@ -102,18 +118,18 @@ private actor FakeAgentCLI: AgentCLI {
 @MainActor
 @Test func changingAppearanceIsRestoredAfterRelaunch() {
     let repository = InMemorySettingsRepository()
-    let model = SettingsModel(repository: repository, agentClient: FakeAgentCLI())
+    let model = SettingsModel(repository: repository, agentClient: FakeAgentCLI(), github: FakeGitHub())
 
     model.toggleAppearance()
     #expect(model.settings.appearance == .dark)
 
-    let relaunched = SettingsModel(repository: repository, agentClient: FakeAgentCLI())
+    let relaunched = SettingsModel(repository: repository, agentClient: FakeAgentCLI(), github: FakeGitHub())
     #expect(relaunched.settings.appearance == .dark)
 }
 
 @MainActor
 @Test func refreshReportsNotInstalled() async {
-    let model = SettingsModel(repository: InMemorySettingsRepository(), agentClient: FakeAgentCLI())
+    let model = SettingsModel(repository: InMemorySettingsRepository(), agentClient: FakeAgentCLI(), github: FakeGitHub())
 
     await model.refreshCLI()
 
@@ -124,7 +140,7 @@ private actor FakeAgentCLI: AgentCLI {
 @MainActor
 @Test func refreshReportsInstalledPathAndSignedInState() async {
     let agent = FakeAgentCLI(executablePath: "/Applications/Devin.app/devin", authResult: .signedIn)
-    let model = SettingsModel(repository: InMemorySettingsRepository(), agentClient: agent)
+    let model = SettingsModel(repository: InMemorySettingsRepository(), agentClient: agent, github: FakeGitHub())
 
     await model.refreshCLI()
 
@@ -136,7 +152,7 @@ private actor FakeAgentCLI: AgentCLI {
 @Test func signInRefreshesUntilTheCLIReportsSignedIn() async {
     let path = "/Applications/Devin.app/devin"
     let agent = FakeAgentCLI(executablePath: path, authResult: .signedOut, signInChangesAuth: true)
-    let model = SettingsModel(repository: InMemorySettingsRepository(), agentClient: agent)
+    let model = SettingsModel(repository: InMemorySettingsRepository(), agentClient: agent, github: FakeGitHub())
     await model.refreshCLI()
 
     await model.signIn()
@@ -150,7 +166,7 @@ private actor FakeAgentCLI: AgentCLI {
 @Test func signInReportsWhenTheCLIScreenCannotOpen() async {
     let path = "/Applications/Devin.app/devin"
     let agent = FakeAgentCLI(executablePath: path, authResult: .signedOut, signInSucceeds: false)
-    let model = SettingsModel(repository: InMemorySettingsRepository(), agentClient: agent)
+    let model = SettingsModel(repository: InMemorySettingsRepository(), agentClient: agent, github: FakeGitHub())
     await model.refreshCLI()
 
     await model.signIn()
@@ -164,7 +180,7 @@ private actor FakeAgentCLI: AgentCLI {
 @Test func signOutUsesTheCLIResult() async {
     let path = "/Applications/Devin.app/devin"
     let agent = FakeAgentCLI(executablePath: path, authResult: .signedIn, signedOutResult: .signedOut)
-    let model = SettingsModel(repository: InMemorySettingsRepository(), agentClient: agent)
+    let model = SettingsModel(repository: InMemorySettingsRepository(), agentClient: agent, github: FakeGitHub())
     await model.refreshCLI()
 
     await model.signOut()
@@ -177,7 +193,7 @@ private actor FakeAgentCLI: AgentCLI {
 @Test func connectionTestShowsSuccessAndFailure() async {
     let path = "/Applications/Devin.app/devin"
     let agent = FakeAgentCLI(executablePath: path, authResult: .signedIn)
-    let model = SettingsModel(repository: InMemorySettingsRepository(), agentClient: agent)
+    let model = SettingsModel(repository: InMemorySettingsRepository(), agentClient: agent, github: FakeGitHub())
     await model.refreshCLI()
 
     await model.testConnection()
@@ -192,7 +208,7 @@ private actor FakeAgentCLI: AgentCLI {
 @Test func savingProfilePersistsItAndDetectsUsingTheNewBinary() async {
     let repository = InMemorySettingsRepository()
     let agent = FakeAgentCLI(executablePath: "/opt/bin/custom-devin", authResult: .signedIn)
-    let model = SettingsModel(repository: repository, agentClient: agent)
+    let model = SettingsModel(repository: repository, agentClient: agent, github: FakeGitHub())
     var profile = CLIProfile.devinCLI
     profile.binary = "custom-devin"
     profile.model = "swe-3"
@@ -212,7 +228,7 @@ private actor FakeAgentCLI: AgentCLI {
 @MainActor
 @Test func savingTemplatesAndRepositoryInstructionsPersistsBothLanguages() async {
     let repository = InMemorySettingsRepository()
-    let model = SettingsModel(repository: repository, agentClient: FakeAgentCLI())
+    let model = SettingsModel(repository: repository, agentClient: FakeAgentCLI(), github: FakeGitHub())
     var templates = DefaultPromptTemplates.templatesByLanguage
     templates[.en]?[0].body = "English {{id}}"
     templates[.ja]?[0].body = "日本語 {{id}}"
@@ -227,7 +243,7 @@ private actor FakeAgentCLI: AgentCLI {
     #expect(repository.saved.templates[.ja]?[0].body == "日本語 {{id}}")
     #expect(repository.saved.repositoryInstructions == ["acme/web": "Use tabs."])
 
-    let relaunched = SettingsModel(repository: repository, agentClient: FakeAgentCLI())
+    let relaunched = SettingsModel(repository: repository, agentClient: FakeAgentCLI(), github: FakeGitHub())
     #expect(relaunched.settings.templates(for: .ja)[0].body == "日本語 {{id}}")
     #expect(relaunched.settings.additionalInstructions(for: "acme/web") == "Use tabs.")
     #expect(relaunched.settings.additionalInstructions(for: "acme/api") == "")
@@ -237,7 +253,7 @@ private actor FakeAgentCLI: AgentCLI {
 @Test func commandPreviewUsesTheResolvedPathUntilTheBinaryIsEdited() async {
     let path = "/Applications/Devin.app/devin"
     let agent = FakeAgentCLI(executablePath: path, authResult: .signedOut)
-    let model = SettingsModel(repository: InMemorySettingsRepository(), agentClient: agent)
+    let model = SettingsModel(repository: InMemorySettingsRepository(), agentClient: agent, github: FakeGitHub())
     await model.refreshCLI()
     var profile = CLIProfile.devinCLI
     profile.model = "my model; rm -rf /"
@@ -250,4 +266,59 @@ private actor FakeAgentCLI: AgentCLI {
     let draftCommand = model.command(for: profile, promptFile: "/tmp/my prompt.md")
     #expect(draftCommand.executable == "/opt/custom/devin")
     #expect(model.commandPreview(for: profile, promptFile: "/tmp/my prompt.md") == draftCommand.preview)
+}
+
+@MainActor
+@Test func refreshGitHubReportsTheLoggedInUsername() async {
+    let github = FakeGitHub(state: .connected(username: "octocat"))
+    let model = SettingsModel(repository: InMemorySettingsRepository(), agentClient: FakeAgentCLI(), github: github)
+
+    await model.refreshGitHub()
+
+    #expect(model.githubConnection == .connected(username: "octocat"))
+    #expect(model.githubGuidance == nil)
+    #expect(!model.isCheckingGitHub)
+}
+
+@MainActor
+@Test func refreshGitHubShowsHowToInstallGhWhenMissing() async {
+    let model = SettingsModel(
+        repository: InMemorySettingsRepository(),
+        agentClient: FakeAgentCLI(),
+        github: FakeGitHub(state: .notInstalled)
+    )
+
+    await model.refreshGitHub()
+
+    #expect(model.githubConnection == .notInstalled)
+    #expect(model.githubGuidance == "Install GitHub CLI with `brew install gh`, then check again.")
+    #expect(model.githubSetupCommand == "brew install gh")
+}
+
+@MainActor
+@Test func refreshGitHubShowsHowToLogInWhenNotLoggedIn() async {
+    let model = SettingsModel(
+        repository: InMemorySettingsRepository(),
+        agentClient: FakeAgentCLI(),
+        github: FakeGitHub(state: .notLoggedIn)
+    )
+
+    await model.refreshGitHub()
+
+    #expect(model.githubConnection == .notLoggedIn)
+    #expect(model.githubGuidance == "Run `gh auth login` in a terminal, then check again.")
+    #expect(model.githubSetupCommand == "gh auth login")
+}
+
+@MainActor
+@Test func githubGuidanceIsLocalized() async {
+    let model = SettingsModel(
+        repository: InMemorySettingsRepository(saved: Settings(language: .ja)),
+        agentClient: FakeAgentCLI(),
+        github: FakeGitHub(state: .notLoggedIn)
+    )
+
+    await model.refreshGitHub()
+
+    #expect(model.githubGuidance == "ターミナルで `gh auth login` を実行してから再確認してください。")
 }

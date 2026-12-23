@@ -26,13 +26,17 @@ public final class SettingsModel {
     public private(set) var connectionTest: ConnectionTestState = .idle
     public private(set) var isSigningIn = false
     public private(set) var signInFailed = false
+    public private(set) var githubConnection: GitHubConnectionState?
+    public private(set) var isCheckingGitHub = false
 
     private let repository: any SettingsRepository
     private let agentClient: any AgentCLI
+    private let github: any GitHub
 
-    public init(repository: any SettingsRepository, agentClient: any AgentCLI) {
+    public init(repository: any SettingsRepository, agentClient: any AgentCLI, github: any GitHub) {
         self.repository = repository
         self.agentClient = agentClient
+        self.github = github
         self.settings = repository.load()
     }
 
@@ -135,6 +139,31 @@ public final class SettingsModel {
             connectionTest = .success
         case .failure(let message):
             connectionTest = .failure(message)
+        }
+    }
+
+    public func refreshGitHub() async {
+        isCheckingGitHub = true
+        githubConnection = await github.connection()
+        isCheckingGitHub = false
+    }
+
+    public var githubGuidance: String? {
+        switch githubConnection {
+        case .notInstalled:
+            return translate("Install GitHub CLI with `brew install gh`, then check again.")
+        case .notLoggedIn:
+            return translate("Run `gh auth login` in a terminal, then check again.")
+        case .connected, .none:
+            return nil
+        }
+    }
+
+    public var githubSetupCommand: String? {
+        switch githubConnection {
+        case .notInstalled: return "brew install gh"
+        case .notLoggedIn: return "gh auth login"
+        case .connected, .none: return nil
         }
     }
 

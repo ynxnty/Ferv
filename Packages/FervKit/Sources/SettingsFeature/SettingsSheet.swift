@@ -91,7 +91,10 @@ public struct SettingsSheet: View {
                 .map { RepositoryInstructionRow(repository: $0.key, instructions: $0.value) }
             loaded = true
         }
-        .task { await model.refreshCLI() }
+        .task {
+            await model.refreshCLI()
+            await model.refreshGitHub()
+        }
     }
 
     private func tabButton(_ id: Tab, _ title: String) -> some View {
@@ -135,10 +138,72 @@ struct GeneralSettings: View {
                 appearanceOption(.light, title: model.translate("Light"), icon: "sun.max")
                 appearanceOption(.dark, title: model.translate("Dark"), icon: "moon")
             }
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(model.translate("GitHub")).font(.ui(14, .semibold)).foregroundStyle(Palette.text)
+                        Text(model.translate("Connect to GitHub with the logged-in gh CLI."))
+                            .font(.ui(12)).foregroundStyle(Palette.textMuted)
+                    }
+                    Spacer()
+                    githubStatusChip
+                }
+                if case .connected(let username) = model.githubConnection {
+                    Text(model.translate("Connected to GitHub as @{{username}}", ["username": username]))
+                        .font(.ui(12, .medium)).foregroundStyle(Palette.successText)
+                } else if let guidance = model.githubGuidance {
+                    Text(guidance).font(.ui(11)).foregroundStyle(Palette.textMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let command = model.githubSetupCommand {
+                        Text(command).font(.mono(11)).foregroundStyle(Palette.textSecondary)
+                            .padding(.horizontal, 10).padding(.vertical, 8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .card(radius: 6, fill: Palette.surfaceMuted)
+                            .textSelection(.enabled)
+                    }
+                }
+                Button {
+                    Task { await model.refreshGitHub() }
+                } label: {
+                    Label(model.translate("Check again"), systemImage: "arrow.clockwise")
+                        .symbolEffect(.rotate, isActive: model.isCheckingGitHub)
+                }
+                .buttonStyle(SecondaryButtonStyle(size: .small))
+                .disabled(model.isCheckingGitHub)
+            }
         }
         .padding(16)
         .frame(maxWidth: 640, alignment: .leading)
         .card()
+    }
+
+    private var githubStatusChip: some View {
+        let checking = model.isCheckingGitHub || model.githubConnection == nil
+        let connected = model.githubConnection.map {
+            if case .connected = $0 { return true }
+            return false
+        } ?? false
+        let text: String
+        if checking {
+            text = model.translate("Checking…")
+        } else if connected {
+            text = model.translate("Connected")
+        } else if model.githubConnection == .notInstalled {
+            text = model.translate("Not found")
+        } else {
+            text = model.translate("Not connected")
+        }
+        return HStack(spacing: 4) {
+            if connected { Image(systemName: "checkmark.circle.fill").font(.ui(10)) }
+            Text(text)
+        }
+        .font(.ui(10, .medium))
+        .padding(.horizontal, 8).padding(.vertical, 2)
+        .foregroundStyle(connected ? Palette.successText : ((!checking && model.githubConnection == .notInstalled) ? Palette.warningText : Palette.textMuted))
+        .background(Capsule().fill(connected ? Palette.successBg : ((!checking && model.githubConnection == .notInstalled) ? Palette.warningBg : Palette.subtle)))
     }
 
     private func languageOption(_ lang: Language, title: String, subtitle: String) -> some View {
