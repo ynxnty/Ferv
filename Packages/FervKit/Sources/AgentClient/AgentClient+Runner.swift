@@ -18,7 +18,7 @@ extension AgentClient: AgentRunner {
         }
         let output = await ProcessRunner.run(
             executablePath, ["list", "--format", "json", "--process-model", "in-process"], directory: directory,
-            timeout: .seconds(5)
+            timeout: .seconds(15)
         )
         guard output.exitCode == 0,
               let entries = try? JSONDecoder().decode([Entry].self, from: Data(output.standardOutput.utf8)) else { return nil }

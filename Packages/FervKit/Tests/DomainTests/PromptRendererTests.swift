@@ -1,4 +1,5 @@
 import Domain
+import Foundation
 import Testing
 
 private let input = PromptInput(
@@ -87,4 +88,28 @@ private let input = PromptInput(
             }
         }
     }
+}
+
+@Test func thePromptIncludesFeedbackThatNoCommitHasAddressed() {
+    let time = { (seconds: Double) in Date(timeIntervalSince1970: seconds) }
+    let comment = { (body: String, author: String, seconds: Double, location: String?) in
+        WorkItemComment(id: body, author: author, body: body, createdAt: time(seconds), location: location)
+    }
+    let detail = { (commitTime: Double) in
+        WorkItemDetail(
+            id: WorkItemID(repository: "acme/web", number: 7), kind: .pullRequest, title: "Fix", state: .open, author: "bob",
+            createdAt: time(0), updatedAt: time(0),
+            comments: [
+                comment("Old", "erin", 10, nil), comment("Rename this", "erin", 30, "src/a.ts:2"),
+                comment("Done", "bob", 35, nil), comment("Add a test", "dave", 40, nil),
+            ],
+            targetBranch: "main", checks: [WorkItemCheck(name: "test", status: .failed), WorkItemCheck(name: "lint", status: .passed)],
+            commits: [WorkItemCommit(sha: "1", message: "Fix", author: "bob", date: time(commitTime))]
+        )
+    }
+
+    let input = PromptInput(item: detail(20), branch: "fix")
+    #expect(input.latestReview == "[src/a.ts:2] Rename this\n\nAdd a test")
+    #expect(input.ciSummary == "failed (test)")
+    #expect(PromptInput(item: detail(99), branch: "fix").latestReview == "Add a test")
 }

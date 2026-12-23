@@ -354,5 +354,15 @@
  "Review the commits and create a pull request": "コミットを確認してプルリクエストを作成",
  "GitHub rate limit reached. Try again later.": "GitHub の利用上限に達しました。しばらくしてからもう一度試してください。",
  "GitHub cannot be reached. Check your network connection.": "GitHub に接続できません。ネットワークを確認してください。",
- "Not found on GitHub.": "GitHub で見つかりませんでした。"
+ "Not found on GitHub.": "GitHub で見つかりませんでした。",
+ "The branch {{branch}} is already checked out at {{path}}.": "ブランチ {{branch}} は、すでに {{path}} でチェックアウトされています。",
+ "Your local branch {{branch}} and the one on GitHub have different commits. Combine them first.": "ローカルのブランチ {{branch}} と GitHub のブランチに、それぞれ別のコミットがあります。先に統合してください。",
+ "GitHub has commits on {{branch}} that this worktree does not include. Nothing was pushed. Integrate them first.": "GitHub の {{branch}} に、この worktree に含まれないコミットがあります。push はしていません。先に取り込んでください。",
+ "Pull requests from forks cannot be assigned.": "fork から作られたプルリクエストには割り当てられません。",
+ "The session of #{{id}} is using this worktree. End it first.": "#{{id}} のセッションがこの worktree を使用中です。先に終了してください。",
+ "Push to #{{id}}": "#{{id}} に push",
+ "There are no commits to push.": "push するコミットはありません。",
+ "Replace and push": "置き換えて push",
+ "The history was rewritten. These commits on GitHub will be replaced (--force-with-lease). Commits by others that this worktree never contained are not overwritten.": "履歴が書き換えられています。GitHub の次のコミットは置き換えられます(--force-with-lease)。この worktree に取り込んだことのない、ほかの人のコミットは上書きされません。",
+ "Review the commits and push them to the pull request": "コミットを確認してプルリクエストに push"
 }

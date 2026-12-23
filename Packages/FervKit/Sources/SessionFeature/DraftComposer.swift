@@ -5,7 +5,6 @@ import SwiftUI
 /// Edits a Session draft before it runs.
 struct DraftComposer: View {
     @Environment(SessionModel.self) private var model
-    @Environment(WorktreeModel.self) private var worktrees
     let draft: SessionDraft
     let repository: Repository
     let openSettings: () -> Void
@@ -61,16 +60,22 @@ struct DraftComposer: View {
 
     // MARK: - Worktree
 
+    private var reusableWorktrees: [SavedWorktree] {
+        model.reusableWorktrees(for: draft.itemID, sourceBranch: isPullRequest ? draft.branch : nil, in: repository)
+    }
+
     private var savedWorktree: SavedWorktree? {
-        let saved = worktrees.saved(for: draft.itemID)
+        let saved = reusableWorktrees
         return saved.first { $0.path == draft.reusedWorktreePath } ?? saved.first
     }
+
+    private var isPullRequest: Bool { draft.kind == .pullRequest }
 
     private func worktreeChoice(_ saved: SavedWorktree) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 SectionLabel(text: model.translate("Saved Worktree Detected"))
-                let all = worktrees.saved(for: draft.itemID)
+                let all = reusableWorktrees
                 if all.count > 1, draft.reusedWorktreePath != nil {
                     Picker("", selection: Binding(
                         get: { saved.path },
@@ -85,7 +90,8 @@ struct DraftComposer: View {
                 }
             }
             Spacer()
-            PillSegment(
+            // The branch of a pull request can only be checked out once, so its worktree is always reused.
+            if !isPullRequest { PillSegment(
                 options: [
                     PillOption(true, model.translate("Reuse existing")), PillOption(false, model.translate("New branch")),
                 ],
@@ -93,7 +99,7 @@ struct DraftComposer: View {
                     get: { draft.reusedWorktreePath != nil },
                     set: { model.reuseWorktree($0 ? saved : nil, for: draft.itemID, in: repository) }
                 )
-            )
+            ) }
         }
         .padding(.bottom, 10)
         .overlay(alignment: .bottom) { Rectangle().fill(Palette.borderFaint).frame(height: 1) }
@@ -130,15 +136,15 @@ struct DraftComposer: View {
     }
 
     private func branchField(_ blocker: SessionModel.RunBlocker?) -> some View {
-        let reused = draft.reusedWorktreePath != nil
+        let fixed = draft.reusedWorktreePath != nil || isPullRequest
         let invalid = blocker != nil && blocker != .emptyPrompt
         return VStack(alignment: .leading, spacing: 4) {
-            SectionLabel(text: model.translate(reused ? "Existing Branch" : "New Branch")).frame(height: 16)
+            SectionLabel(text: model.translate(isPullRequest ? "Existing PR Branch" : fixed ? "Existing Branch" : "New Branch")).frame(height: 16)
             TextField("", text: Binding(get: { draft.branch }, set: { model.setBranch($0, for: draft.itemID) }))
                 .focused($branchFocused)
                 .onChange(of: branchFocused) { _, focused in if !focused { model.finishBranch(for: draft.itemID) } }
-                .disabled(reused)
-                .fieldStyle(mono: true, height: 26, invalid: invalid, readOnly: reused)
+                .disabled(fixed)
+                .fieldStyle(mono: true, height: 26, invalid: invalid, readOnly: fixed)
         }
     }
 

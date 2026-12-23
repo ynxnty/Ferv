@@ -15,6 +15,7 @@ struct FervRootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var settingsOpen = false
     @State private var pullRequest: PullRequestModel?
+    @State private var push: PushModel?
 
     let git: any GitPublishing
     let github: any GitHubPullRequests
@@ -67,6 +68,12 @@ struct FervRootView: View {
         .sheet(item: $pullRequest) { pullRequest in
             PullRequestSheet(model: pullRequest) { id in
                 Task { await workItems.showChanged(id, in: pullRequest.repository) }
+            }
+            .preferredColorScheme(model.colorScheme)
+        }
+        .sheet(item: $push) { push in
+            PushSheet(model: push) {
+                Task { await workItems.showChanged(push.record.itemID, in: push.repository) }
             }
             .preferredColorScheme(model.colorScheme)
         }
@@ -131,16 +138,18 @@ struct FervRootView: View {
             return AnyView(WorkspaceSection(item: item.id, repository: repository))
         }
         slots.actions = { item in
-            guard item.kind == .issue, let repository = repositories.repository(named: item.id.repository) else {
-                return AnyView(EmptyView())
-            }
+            guard let repository = repositories.repository(named: item.id.repository) else { return AnyView(EmptyView()) }
             return AnyView(HStack(spacing: 8) {
                 if item.state.isOpen, let record = sessions.records[item.id] {
-                    CreatePullRequestButton(record: record, isOffline: workItems.isOffline) { record in
-                        pullRequest = PullRequestModel(
-                            record: record, issueTitle: item.title, repository: repository,
-                            language: model.settings.language, git: git, github: github
-                        )
+                    PublishButton(record: record, isOffline: workItems.isOffline) { record in
+                        if record.kind == .issue {
+                            pullRequest = PullRequestModel(
+                                record: record, issueTitle: item.title, repository: repository,
+                                language: model.settings.language, git: git, github: github
+                            )
+                        } else {
+                            push = PushModel(record: record, repository: repository, language: model.settings.language, git: git)
+                        }
                     }
                 }
                 AssignButton(item: item, repository: repository) {
@@ -151,7 +160,7 @@ struct FervRootView: View {
             })
         }
         slots.session = { item in
-            guard item.kind == .issue, let repository = repositories.repository(named: item.id.repository) else { return nil }
+            guard let repository = repositories.repository(named: item.id.repository) else { return nil }
             return AnyView(SessionTab(item: item, repository: repository) { settingsOpen = true })
         }
         return slots

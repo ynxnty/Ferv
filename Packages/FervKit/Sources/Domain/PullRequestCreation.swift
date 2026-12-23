@@ -15,12 +15,29 @@ public struct BranchChanges: Equatable, Sendable {
     }
 }
 
+/// What pushing would change on GitHub.
+public struct UnpushedChanges: Equatable, Sendable {
+    public let changes: BranchChanges
+    /// Commits on GitHub that the worktree no longer has, for example after a rebase.
+    public let replacedCommits: [WorkItemCommit]
+
+    public init(changes: BranchChanges, replacedCommits: [WorkItemCommit] = []) {
+        self.changes = changes
+        self.replacedCommits = replacedCommits
+    }
+}
+
 /// Reads and publishes the work in a worktree.
 public protocol GitPublishing: Sendable {
     /// Compares the checked out branch with a branch on GitHub.
     func changes(inWorktree path: String, against base: String, in repository: Repository) async throws -> BranchChanges
-    /// Pushes the checked out branch under its own name, never overwriting commits on GitHub.
-    func push(worktree path: String, branch: String, in repository: Repository) async throws
+    /// Compares the checked out branch with the same branch on GitHub.
+    func unpushedChanges(inWorktree path: String, in repository: Repository) async throws -> UnpushedChanges
+    /// Pushes the checked out branch under its own name.
+    ///
+    /// With `replacingHistory`, commits that were rewritten in this worktree are replaced.
+    /// Commits by others that the worktree never included are kept in any case, and the push fails.
+    func push(worktree path: String, branch: String, replacingHistory: Bool, in repository: Repository) async throws
 }
 
 public struct RepositoryBranches: Equatable, Sendable {

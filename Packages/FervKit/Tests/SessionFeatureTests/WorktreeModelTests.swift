@@ -29,6 +29,14 @@ actor FakeWorktrees: GitWorktrees {
         return worktree
     }
 
+    private(set) var fastForwarded: [String] = []
+
+    func createWorktree(named name: String, checkingOut branch: String, in repository: Repository) async throws -> GitWorktree {
+        try await createWorktree(named: name, branch: branch, in: repository)
+    }
+
+    func fastForward(worktree path: String, in repository: Repository) async throws { fastForwarded.append(path) }
+
     func worktrees(in repository: Repository) async throws -> [GitWorktree] {
         if let failure { throw failure }
         return existing

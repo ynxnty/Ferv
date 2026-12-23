@@ -265,3 +265,66 @@ func eventually(_ condition: @MainActor () -> Bool) async {
     #expect(fixture.model.launchFailures[item] == "The worktree is being removed.")
     #expect(fixture.agent.launches.count == 1)
 }
+
+@MainActor
+private func makePullRequest(number: Int = 7, ci: WorkItemCIStatus = .passed, fork: Bool = false) -> WorkItemDetail {
+    WorkItemDetail(
+        id: WorkItemID(repository: "acme/web", number: number), kind: .pullRequest, title: "Fix", state: .open, author: "bob",
+        createdAt: Date(timeIntervalSince1970: 0), updatedAt: Date(timeIntervalSince1970: 0),
+        sourceBranch: "fix/crash", targetBranch: "main", isFromFork: fork,
+        checks: [WorkItemCheck(name: "test", status: ci)]
+    )
+}
+
+@MainActor
+@Test func aPullRequestRunsOnItsOwnBranch() async throws {
+    let fixture = RunFixture()
+    await fixture.git.set(branches: ["main", "fix/crash"])
+    let (session, _) = try await fixture.run(makePullRequest())
+
+    #expect(session.worktree.branch == "fix/crash")
+    #expect(session.worktree.path == "/tmp/web/.worktrees/pr-7")
+}
+
+@MainActor
+@Test func thePresetFollowsTheChecks() async {
+    let fixture = RunFixture()
+    await fixture.model.openDraft(for: makePullRequest(number: 7, ci: .failed), in: web)
+    await fixture.model.openDraft(for: makePullRequest(number: 8, ci: .running), in: web)
+    let draft = { fixture.model.drafts[WorkItemID(repository: "acme/web", number: $0)] }
+
+    #expect(draft(7)?.preset == .prCI)
+    #expect(draft(7)?.prompt.contains("failed (test)") == true)
+    #expect(draft(8)?.preset == .prReview)
+    #expect(fixture.model.templates(for: draft(7)!).map(\.id) == [.prReview, .prCI, .prRebase, .prCustom])
+}
+
+@MainActor
+@Test func pullRequestsFromForksCannotBeAssigned() async {
+    let fixture = RunFixture()
+    let pull = makePullRequest(fork: true)
+    await fixture.model.openDraft(for: pull, in: web)
+    #expect(fixture.model.drafts.isEmpty)
+    #expect(fixture.model.assignmentBlocker(for: pull) == "Pull requests from forks cannot be assigned.")
+}
+
+@MainActor
+@Test func aPullRequestUsesTheWorktreeItWasCreatedFrom() async throws {
+    let fixture = RunFixture()
+    await fixture.model.openDraft(for: makeIssue(), in: web)
+    fixture.model.setBranch("fix/crash", for: item)
+    await fixture.model.run(item, in: web)
+    let issueSession = try #require(fixture.model.sessions[item])
+    let pull = makePullRequest()
+
+    await fixture.model.openDraft(for: pull, in: web)
+    #expect(fixture.model.drafts[pull.id]?.reusedWorktreePath == issueSession.worktree.path)
+    await fixture.model.run(pull.id, in: web)
+    #expect(fixture.model.launchFailures[pull.id] == "The session of #4 is using this worktree. End it first.")
+    #expect(await fixture.git.fastForwarded.isEmpty)
+
+    await issueSession.end()
+    await fixture.model.run(pull.id, in: web)
+    #expect(fixture.model.sessions[pull.id]?.worktree == issueSession.worktree)
+    #expect(await fixture.git.fastForwarded == [issueSession.worktree.path])
+}
