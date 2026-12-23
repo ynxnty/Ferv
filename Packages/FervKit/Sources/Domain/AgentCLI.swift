@@ -2,6 +2,7 @@ import Foundation
 
 /// The result of `devin auth status`.
 public enum AgentAuthStatus: Equatable, Sendable {
+    case unknown
     case signedIn
     case signedOut
 }
@@ -40,7 +41,8 @@ public struct AgentCommand: Equatable, Sendable {
 public protocol AgentCLI: Sendable {
     func locateExecutable(preferredPath: String?) async -> String?
     func authStatus(executablePath: String) async -> AgentAuthStatus
-    func signIn(executablePath: String) async
+    /// Launches the CLI's own sign-in screen. Returns false if the screen could not be opened.
+    func signIn(executablePath: String) async -> Bool
     func signOut(executablePath: String) async -> AgentAuthStatus
     func testConnection(executablePath: String) async -> AgentConnectionResult
 }

@@ -4,7 +4,7 @@ import Foundation
 /// Implements Domain's agent CLI protocol for Devin CLI.
 /// Detection, authentication, and process invocation stay here (ADR 0001).
 public struct AgentClient: AgentCLI {
-    public typealias LoginLauncher = @Sendable (_ executablePath: String) async -> Void
+    public typealias LoginLauncher = @Sendable (_ executablePath: String) async -> Bool
 
     private let environment: [String: String]
     private let homeDirectory: URL
@@ -15,7 +15,7 @@ public struct AgentClient: AgentCLI {
     public init(
         environment: [String: String] = ProcessInfo.processInfo.environment,
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
-        appBundleDirectories: [URL] = AgentClient.defaultAppBundleDirectories(),
+        appBundleDirectories: [URL]? = nil,
         homebrewDirectories: [URL] = [
             URL(fileURLWithPath: "/opt/homebrew/bin"),
             URL(fileURLWithPath: "/usr/local/bin"),
@@ -24,22 +24,22 @@ public struct AgentClient: AgentCLI {
     ) {
         self.environment = environment
         self.homeDirectory = homeDirectory
-        self.appBundleDirectories = appBundleDirectories
+        self.appBundleDirectories = appBundleDirectories ?? AgentClient.defaultAppBundleDirectories(homeDirectory: homeDirectory)
         self.homebrewDirectories = homebrewDirectories
         self.loginLauncher = loginLauncher ?? AgentClient.openLoginInTerminal
     }
 
-    public static func defaultAppBundleDirectories() -> [URL] {
+    public static func defaultAppBundleDirectories(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) -> [URL] {
         let relative = "Devin.app/Contents/Resources/app/extensions/windsurf/devin/bin"
         return [
             URL(fileURLWithPath: "/Applications").appendingPathComponent(relative),
-            FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications/\(relative)"),
+            homeDirectory.appendingPathComponent("Applications/\(relative)"),
         ]
     }
 
     public func locateExecutable(preferredPath: String?) async -> String? {
         let requested = preferredPath?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let name = requested.isEmpty ? "devin" : requested
+        let name = requested.isEmpty ? CLIProfile.devinCLI.binary : requested
         let expanded = NSString(string: name).expandingTildeInPath
 
         if expanded.contains("/") {
@@ -56,6 +56,7 @@ public struct AgentClient: AgentCLI {
 
     public func authStatus(executablePath: String) async -> AgentAuthStatus {
         let output = await run(executablePath, ["auth", "status"])
+        if output.launchFailed { return .unknown }
         let firstLine = output.standardOutput
             .split(whereSeparator: \.isNewline)
             .first
@@ -63,7 +64,7 @@ public struct AgentClient: AgentCLI {
         return firstLine.hasPrefix("Logged in") ? .signedIn : .signedOut
     }
 
-    public func signIn(executablePath: String) async {
+    public func signIn(executablePath: String) async -> Bool {
         await loginLauncher(executablePath)
     }
 
@@ -107,6 +108,7 @@ public struct AgentClient: AgentCLI {
         let exitCode: Int32
         let standardOutput: String
         let standardError: String
+        var launchFailed = false
     }
 
     private func run(_ executablePath: String, _ arguments: [String]) async -> ProcessOutput {
@@ -121,22 +123,27 @@ public struct AgentClient: AgentCLI {
 
         do {
             try process.run()
-            let outputData = outputPipe.fileHandleForReading.readDataToEndOfFile()
-            let errorData = errorPipe.fileHandleForReading.readDataToEndOfFile()
+            async let outputData = readToEnd(outputPipe.fileHandleForReading)
+            async let errorData = readToEnd(errorPipe.fileHandleForReading)
+            let (output, error) = await (outputData, errorData)
             process.waitUntilExit()
             return ProcessOutput(
                 exitCode: process.terminationStatus,
-                standardOutput: String(decoding: outputData, as: UTF8.self),
-                standardError: String(decoding: errorData, as: UTF8.self)
+                standardOutput: String(decoding: output, as: UTF8.self),
+                standardError: String(decoding: error, as: UTF8.self)
             )
         } catch {
-            return ProcessOutput(exitCode: -1, standardOutput: "", standardError: error.localizedDescription)
+            return ProcessOutput(exitCode: -1, standardOutput: "", standardError: error.localizedDescription, launchFailed: true)
         }
     }
 
-    /// Opens Terminal so the user completes `devin auth login` on the CLI's own screen.
-    public static func openLoginInTerminal(executablePath: String) async {
-        let command = [executablePath, "auth", "login"].map(AgentCommand.shellQuoted).joined(separator: " ")
+    private func readToEnd(_ handle: FileHandle) async -> Data {
+        (try? await handle.readToEnd()) ?? Data()
+    }
+
+    /// Opens Terminal so the user completes the CLI's manual sign-in flow on its own screen.
+    public static func openLoginInTerminal(executablePath: String) async -> Bool {
+        let command = [executablePath, "auth", "login", "--force-manual-token-flow"].map(AgentCommand.shellQuoted).joined(separator: " ")
         let escaped = command
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
@@ -152,7 +159,12 @@ public struct AgentClient: AgentCLI {
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
-        try? process.run()
-        process.waitUntilExit()
+        do {
+            try process.run()
+            process.waitUntilExit()
+            return process.terminationStatus == 0
+        } catch {
+            return false
+        }
     }
 }

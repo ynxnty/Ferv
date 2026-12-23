@@ -255,16 +255,16 @@ struct DevinCLISettings: View {
                     statusChip(model.translate("Not found"), positive: false, warning: true)
                 }
             }
-            switch model.cliStatus {
-            case .notInstalled:
+            if model.cliStatus == .notInstalled {
                 Text(model.translate("Install Devin CLI, then check again.")).font(.ui(11)).foregroundStyle(Palette.textMuted)
                 codeBlock("brew install --cask devin-cli")
-            case .installed(let path):
+            } else {
                 Text(model.translate("The desktop app will use this CLI to start local agent sessions.")).font(.ui(11)).foregroundStyle(Palette.textMuted)
-                codeBlock(path)
-            case .checking:
-                Text(model.translate("The desktop app will use this CLI to start local agent sessions.")).font(.ui(11)).foregroundStyle(Palette.textMuted)
-                codeBlock("\(profile.binary) --version")
+                if case .installed(let path) = model.cliStatus {
+                    codeBlock(path)
+                } else {
+                    codeBlock("\(profile.binary) --version")
+                }
             }
             Button {
                 Task { await model.refreshCLI() }
@@ -353,6 +353,11 @@ struct DevinCLISettings: View {
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 .disabled(!isInstalled || model.isSigningIn)
+
+                if model.signInFailed {
+                    Label(model.translate("Sign-in was not completed."), systemImage: "xmark.circle.fill")
+                        .font(.ui(11)).foregroundStyle(Palette.danger)
+                }
 
                 Text(model.translate("Your Devin role must include the “Use Devin CLI” permission."))
                     .font(.ui(10)).foregroundStyle(Palette.textFaint)

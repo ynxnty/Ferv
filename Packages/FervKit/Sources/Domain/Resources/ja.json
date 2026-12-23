@@ -250,5 +250,6 @@
  "Credentials managed by Devin CLI": "認証情報はDevin CLIが管理",
  "Sign in": "サインイン",
  "Sign in with your Devin account in the terminal. Ferv does not receive or store your token.": "ターミナルでDevinアカウントにサインインします。Fervはトークンを受け取り・保存しません。",
- "Connection failed.": "接続に失敗しました。"
+ "Connection failed.": "接続に失敗しました。",
+ "Sign-in was not completed.": "サインインが完了しませんでした。"
 }

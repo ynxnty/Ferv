@@ -24,6 +24,7 @@ private actor FakeAgentCLI: AgentCLI {
     private var connectionResult: AgentConnectionResult
     private var signedOutResult: AgentAuthStatus
     private var signInChangesAuth: Bool
+    private var signInSucceeds: Bool
     private var signInPaths: [String] = []
     private var signOutCalls = 0
 
@@ -32,13 +33,15 @@ private actor FakeAgentCLI: AgentCLI {
         authResult: AgentAuthStatus = .signedOut,
         connectionResult: AgentConnectionResult = .success,
         signedOutResult: AgentAuthStatus = .signedOut,
-        signInChangesAuth: Bool = true
+        signInChangesAuth: Bool = true,
+        signInSucceeds: Bool = true
     ) {
         self.executablePath = executablePath
         self.authResult = authResult
         self.connectionResult = connectionResult
         self.signedOutResult = signedOutResult
         self.signInChangesAuth = signInChangesAuth
+        self.signInSucceeds = signInSucceeds
     }
 
     func setExecutablePath(_ path: String?) { executablePath = path }
@@ -51,9 +54,10 @@ private actor FakeAgentCLI: AgentCLI {
     func locateExecutable(preferredPath: String?) async -> String? { executablePath }
     func authStatus(executablePath: String) async -> AgentAuthStatus { authResult }
 
-    func signIn(executablePath: String) async {
+    func signIn(executablePath: String) async -> Bool {
         signInPaths.append(executablePath)
-        if signInChangesAuth { authResult = .signedIn }
+        if signInSucceeds && signInChangesAuth { authResult = .signedIn }
+        return signInSucceeds
     }
 
     func signOut(executablePath: String) async -> AgentAuthStatus {
@@ -133,6 +137,20 @@ private actor FakeAgentCLI: AgentCLI {
     #expect(model.authStatus == .signedIn)
     #expect(!model.isSigningIn)
     #expect(await agent.recordedSignInPaths() == [path])
+}
+
+@MainActor
+@Test func signInReportsWhenTheCLIScreenCannotOpen() async {
+    let path = "/Applications/Devin.app/devin"
+    let agent = FakeAgentCLI(executablePath: path, authResult: .signedOut, signInSucceeds: false)
+    let model = SettingsModel(repository: InMemorySettingsRepository(), agentClient: agent)
+    await model.refreshCLI()
+
+    await model.signIn()
+
+    #expect(model.signInFailed)
+    #expect(!model.isSigningIn)
+    #expect(model.authStatus == .signedOut)
 }
 
 @MainActor

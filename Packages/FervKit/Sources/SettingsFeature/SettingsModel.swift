@@ -12,12 +12,6 @@ public final class SettingsModel {
         case notInstalled
     }
 
-    public enum AuthStatus: Equatable, Sendable {
-        case unknown
-        case signedIn
-        case signedOut
-    }
-
     public enum ConnectionTestState: Equatable, Sendable {
         case idle
         case testing
@@ -27,9 +21,10 @@ public final class SettingsModel {
 
     public private(set) var settings: Settings
     public private(set) var cliStatus: CLIStatus = .checking
-    public private(set) var authStatus: AuthStatus = .unknown
+    public private(set) var authStatus: AgentAuthStatus = .unknown
     public private(set) var connectionTest: ConnectionTestState = .idle
     public private(set) var isSigningIn = false
+    public private(set) var signInFailed = false
 
     private let repository: any SettingsRepository
     private let agentClient: any AgentCLI
@@ -75,33 +70,45 @@ public final class SettingsModel {
             return
         }
         cliStatus = .installed(path: path)
-        let status = await agentClient.authStatus(executablePath: path)
-        authStatus = status == .signedIn ? .signedIn : .signedOut
+        authStatus = await agentClient.authStatus(executablePath: path)
     }
+
+    private static let signInPollInterval: Duration = .seconds(1)
+    private static let signInPollAttempts = 300
 
     public func signIn() async {
         guard case .installed(let path) = cliStatus else { return }
         connectionTest = .idle
+        signInFailed = false
         isSigningIn = true
-        await agentClient.signIn(executablePath: path)
-        for attempt in 0..<300 {
+        guard await agentClient.signIn(executablePath: path) else {
+            signInFailed = true
+            isSigningIn = false
+            return
+        }
+        for attempt in 0..<Self.signInPollAttempts {
+            if Task.isCancelled { break }
             let status = await agentClient.authStatus(executablePath: path)
             if status == .signedIn {
                 authStatus = .signedIn
                 break
             }
-            if attempt < 299 {
-                try? await Task.sleep(for: .seconds(1))
+            if attempt < Self.signInPollAttempts - 1 {
+                do {
+                    try await Task.sleep(for: Self.signInPollInterval)
+                } catch {
+                    break
+                }
             }
         }
+        if authStatus != .signedIn { signInFailed = true }
         isSigningIn = false
     }
 
     public func signOut() async {
         guard case .installed(let path) = cliStatus else { return }
         connectionTest = .idle
-        let status = await agentClient.signOut(executablePath: path)
-        authStatus = status == .signedIn ? .signedIn : .signedOut
+        authStatus = await agentClient.signOut(executablePath: path)
     }
 
     public func testConnection() async {
@@ -126,7 +133,7 @@ public final class SettingsModel {
         return profile.command(promptFile: promptFile, executable: executable)
     }
 
-    public func commandPreview(for profile: CLIProfile, promptFile: String = "/tmp/prompt-412.md") -> String {
+    public func commandPreview(for profile: CLIProfile, promptFile: String = "/tmp/prompt.md") -> String {
         command(for: profile, promptFile: promptFile).preview
     }
 }

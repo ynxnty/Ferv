@@ -152,11 +152,15 @@ private actor PathRecorder {
         homeDirectory: URL(fileURLWithPath: "/tmp"),
         appBundleDirectories: [],
         homebrewDirectories: [],
-        loginLauncher: { path in await recorder.record(path) }
+        loginLauncher: { path in
+            await recorder.record(path)
+            return true
+        }
     )
 
-    await client.signIn(executablePath: "/Applications/Devin.app/devin")
+    let launched = await client.signIn(executablePath: "/Applications/Devin.app/devin")
 
+    #expect(launched)
     #expect(await recorder.recorded() == ["/Applications/Devin.app/devin"])
 }
 
