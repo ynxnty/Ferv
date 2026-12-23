@@ -44,6 +44,11 @@ public struct SessionTab: View {
                 StoppedSessionView(record: record)
             } else if !item.state.isOpen {
                 closedState
+            } else if let blocker = model.assignmentBlocker(for: item) {
+                VStack(spacing: 12) {
+                    icon
+                    Text(blocker).font(.ui(13, .medium)).foregroundStyle(Palette.textStrong)
+                }
             } else {
                 emptyState
             }
@@ -130,7 +135,8 @@ public struct AssignButton: View {
             .menuStyle(.button)
             .controlSize(.large)
             .fixedSize()
-            .help(model.translate("Choose CLI profile"))
+            .disabled(model.assignmentBlocker(for: item) != nil)
+            .help(model.assignmentBlocker(for: item) ?? model.translate("Choose CLI profile"))
         }
     }
 

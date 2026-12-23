@@ -214,6 +214,8 @@ public struct WorkItemDetail: Codable, Equatable, Sendable, Identifiable {
     public let comments: [WorkItemComment]
     public let sourceBranch: String?
     public let targetBranch: String?
+    /// Whether a pull request's branch belongs to another repository.
+    public let isFromFork: Bool
     public let url: String
     public let checks: [WorkItemCheck]
     public let reviewers: [WorkItemReviewer]
@@ -236,6 +238,7 @@ public struct WorkItemDetail: Codable, Equatable, Sendable, Identifiable {
         comments: [WorkItemComment] = [],
         sourceBranch: String? = nil,
         targetBranch: String? = nil,
+        isFromFork: Bool = false,
         url: String = "",
         checks: [WorkItemCheck] = [],
         reviewers: [WorkItemReviewer] = [],
@@ -257,6 +260,7 @@ public struct WorkItemDetail: Codable, Equatable, Sendable, Identifiable {
         self.comments = comments
         self.sourceBranch = sourceBranch
         self.targetBranch = targetBranch
+        self.isFromFork = isFromFork
         self.url = url
         self.checks = checks
         self.reviewers = reviewers

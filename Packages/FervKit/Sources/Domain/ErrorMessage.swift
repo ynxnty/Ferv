@@ -9,6 +9,15 @@ public enum ErrorMessage {
             switch error {
             case .invalidBranchName(let name): return t("{{branch}} is not a valid branch name.", ["branch": name])
             case .branchExists(let name): return t("The branch {{branch}} already exists.", ["branch": name])
+            case .branchCheckedOut(let branch, let path):
+                return t("The branch {{branch}} is already checked out at {{path}}.", ["branch": branch, "path": path])
+            case .branchDiverged(let branch):
+                return t("Your local branch {{branch}} and the one on GitHub have different commits. Combine them first.", ["branch": branch])
+            case .remoteHasOtherCommits(let branch):
+                return t(
+                    "GitHub has commits on {{branch}} that this worktree does not include. Nothing was pushed. Integrate them first.",
+                    ["branch": branch]
+                )
             case .remoteNotFound: return t("No remote of the local clone points to this GitHub repository.", [:])
             case .unsavedWork: return t("The worktree has work that is not saved elsewhere.", [:])
             case .failed(let message): return message

@@ -225,6 +225,7 @@ public struct GitHubClient: GitHub {
             comments: comments,
             sourceBranch: pull.head.ref,
             targetBranch: pull.base.ref,
+            isFromFork: pull.head.repo?.fullName != pull.base.repo?.fullName,
             url: pull.htmlUrl ?? "",
             checks: checks,
             reviewers: reviewers(
@@ -512,6 +513,9 @@ private struct MilestoneDTO: Decodable {
 private struct PullRequestMarker: Decodable {}
 
 private struct PullBranchDTO: Decodable {
+    struct Repo: Decodable { let fullName: String }
+    /// Missing if the fork was deleted.
+    let repo: Repo?
     let ref: String
     let sha: String?
 }

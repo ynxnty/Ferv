@@ -10,7 +10,10 @@ private actor FakePublishing: GitPublishing, GitHubPullRequests {
     var createFailure: GitHubAPIError?
     /// Creates the pull request, but reports a failure.
     var losesAnswer = false
+    var replaced: [WorkItemCommit] = []
     private(set) var log: [String] = []
+
+    func set(replaced: [WorkItemCommit]) { self.replaced = replaced }
 
     init(commits: Int = 1, uncommitted: [String] = []) {
         changes = BranchChanges(
@@ -33,9 +36,13 @@ private actor FakePublishing: GitPublishing, GitHubPullRequests {
         return changes
     }
 
-    func push(worktree path: String, branch: String, in repository: Repository) async throws {
+    func unpushedChanges(inWorktree path: String, in repository: Repository) async throws -> UnpushedChanges {
+        UnpushedChanges(changes: changes, replacedCommits: replaced)
+    }
+
+    func push(worktree path: String, branch: String, replacingHistory: Bool, in repository: Repository) async throws {
         if let pushFailure { throw pushFailure }
-        log.append("push \(branch)")
+        log.append("push \(branch)" + (replacingHistory ? " replacing" : ""))
     }
 
     func branches(in repository: String) async throws -> RepositoryBranches {
@@ -123,4 +130,27 @@ private func makeModel(_ fake: FakePublishing) -> PullRequestModel {
     #expect(await model.submit() == nil)
     #expect(await model.submit()?.number == 30)
     #expect(await fake.log.filter { $0.hasPrefix("create") }.count == 1)
+}
+
+@MainActor
+@Test func pushingARewrittenBranchReplacesItsHistory() async {
+    let fake = FakePublishing()
+    let worktree = SavedWorktree(itemID: item, path: "/tmp/w", branch: "feat/issue-4", createdAt: Date())
+    let record = SessionRecord(itemID: item, kind: .pullRequest, profile: .devinCLI, worktree: worktree, startedAt: Date())
+    let model = PushModel(record: record, repository: web, language: .en, git: fake)
+    #expect(await !model.submit())
+
+    await model.load()
+    #expect(!model.replacesHistory)
+    #expect(await model.submit())
+
+    await fake.set(replaced: [WorkItemCommit(sha: "old", message: "Old", author: "a", date: Date())])
+    await model.load()
+    #expect(model.replacesHistory)
+    #expect(await model.submit())
+    #expect(await fake.log == ["push feat/issue-4", "push feat/issue-4 replacing"])
+
+    await fake.set(push: .remoteHasOtherCommits("feat/issue-4"))
+    #expect(await !model.submit())
+    #expect(model.failure?.contains("Nothing was pushed") == true)
 }

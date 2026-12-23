@@ -38,6 +38,12 @@ public struct UnsavedWork: Equatable, Sendable {
 public enum GitError: Error, Equatable, Sendable {
     case invalidBranchName(String)
     case branchExists(String)
+    /// The branch is checked out in another folder, and Git allows that only once.
+    case branchCheckedOut(branch: String, path: String)
+    /// The local branch and the one on GitHub both have commits the other does not.
+    case branchDiverged(String)
+    /// GitHub has commits that the pushed branch was never based on.
+    case remoteHasOtherCommits(String)
     /// No remote of the local clone points to the GitHub repository.
     case remoteNotFound
     case unsavedWork(UnsavedWork)
@@ -55,6 +61,10 @@ public protocol GitWorktrees: Sendable {
     /// Creates a worktree with a new branch from the freshly fetched default branch.
     /// It is placed at `.worktrees/<name>`, with a suffix if that folder is taken.
     func createWorktree(named name: String, branch: String, in repository: Repository) async throws -> GitWorktree
+    /// Creates a worktree with a branch that exists on GitHub, for example that of a pull request.
+    func createWorktree(named name: String, checkingOut branch: String, in repository: Repository) async throws -> GitWorktree
+    /// Brings a worktree up to date with its branch on GitHub, if that needs no merge.
+    func fastForward(worktree path: String, in repository: Repository) async throws
     /// Lists the linked worktrees whose folder still exists.
     func worktrees(in repository: Repository) async throws -> [GitWorktree]
     /// Names of the local branches.

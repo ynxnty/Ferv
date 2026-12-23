@@ -80,9 +80,21 @@ public final class SessionModel {
 
     // MARK: - Drafts
 
+    /// Why an item cannot be assigned, or nil if it can.
+    public func assignmentBlocker(for item: WorkItemDetail) -> String? {
+        // Its commits would have to be pushed to another repository, and its code comes from outside.
+        item.isFromFork ? translate("Pull requests from forks cannot be assigned.") : nil
+    }
+
+    /// The saved worktrees an item can run in, newest first. A pull request can use the one it was created from.
+    public func reusableWorktrees(for id: WorkItemID, sourceBranch: String?, in repository: Repository) -> [SavedWorktree] {
+        guard let sourceBranch else { return worktrees.saved(for: id) }
+        return worktrees.worktree(usingBranch: sourceBranch, in: repository).map { [$0] } ?? []
+    }
+
     /// Opens the draft of an item. An existing draft is kept as it is, apart from an explicitly chosen profile.
     public func openDraft(for item: WorkItemDetail, in repository: Repository, profile: CLIProfile? = nil) async {
-        guard item.state.isOpen else { return }
+        guard item.state.isOpen, assignmentBlocker(for: item) == nil else { return }
         sessionsInFront.remove(item.id)
         if drafts[item.id] != nil {
             if let profile { update(item.id) { $0.profile = profile } }
@@ -92,9 +104,9 @@ public final class SessionModel {
         await refreshBranches(in: repository)
         guard drafts[item.id] == nil else { return }
 
-        let saved = worktrees.saved(for: item.id).first
-        let branch = saved?.branch ?? unusedBranch(for: item.id, in: repository)
-        let preset = PresetID.issueImplement
+        let saved = reusableWorktrees(for: item.id, sourceBranch: item.sourceBranch, in: repository).first
+        let branch = item.sourceBranch ?? saved?.branch ?? unusedBranch(for: item.id, in: repository)
+        let preset: PresetID = item.kind == .issue ? .issueImplement : (item.ciStatus == .failed ? .prCI : .prReview)
         var draft = SessionDraft(
             itemID: item.id,
             kind: item.kind,
@@ -170,6 +182,7 @@ public final class SessionModel {
     public func reuseWorktree(_ worktree: SavedWorktree?, for id: WorkItemID, in repository: Repository) {
         guard drafts[id] != nil, drafts[id]?.reusedWorktreePath != worktree?.path else { return }
         update(id) { $0.reusedWorktreePath = worktree?.path }
+        guard drafts[id]?.kind == .issue else { return }
         setBranch(worktree?.branch ?? unusedBranch(for: id, in: repository), for: id)
         finishBranch(for: id)
     }
@@ -180,7 +193,8 @@ public final class SessionModel {
 
     public func runBlocker(for draft: SessionDraft, in repository: Repository) -> RunBlocker? {
         if draft.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .emptyPrompt }
-        if draft.reusedWorktreePath != nil { return nil }
+        // The branch of a pull request is given, and meant to exist.
+        if draft.reusedWorktreePath != nil || draft.kind == .pullRequest { return nil }
         let branch = draft.branch.trimmingCharacters(in: .whitespaces)
         if branch.isEmpty { return .emptyBranch }
         if worktrees.worktree(usingBranch: branch, in: repository) != nil { return .usedByWorktree }
@@ -230,8 +244,16 @@ public final class SessionModel {
         sessions.values.filter(\.isLive).sorted { $0.startedAt > $1.startedAt }
     }
 
-    public func isInUse(_ worktree: SavedWorktree) -> Bool {
-        launching.contains(worktree.itemID) || sessions.values.contains { $0.isLive && $0.worktree.path == worktree.path }
+    public func isInUse(_ worktree: SavedWorktree) -> Bool { isInUse(worktree, exceptBy: nil) }
+
+    private func isInUse(_ worktree: SavedWorktree, exceptBy id: WorkItemID?) -> Bool {
+        sessions.values.contains { $0.isLive && $0.worktree.path == worktree.path && $0.itemID != id }
+            || launching.contains { other in
+                other != id && (
+                    worktree.itemID == other || drafts[other]?.reusedWorktreePath == worktree.path
+                        || records[other]?.worktree.path == worktree.path
+                )
+            }
     }
 
     /// Prepares the worktree and launches the CLI. The draft stays if anything fails.
@@ -246,6 +268,9 @@ public final class SessionModel {
             let profile = withCurrentSetup(draft.profile)
             let executable = try await locateCLI(for: profile)
             let worktree = try await worktree(for: draft, in: repository)
+            if let other = sessions.values.first(where: { $0.isLive && $0.itemID != id && $0.worktree.path == worktree.path }) {
+                throw LaunchError("The session of #{{id}} is using this worktree. End it first.", ["id": "\(other.itemID.number)"])
+            }
             // One item has one running Session. The old one must be gone before the new one uses the worktree.
             await sessions[id]?.end()
             let known = await agent.conversations(in: worktree.path, executablePath: executable)
@@ -389,11 +414,27 @@ public final class SessionModel {
             for session in liveSessions {
                 group.addTask {
                     // After quitting it would be too late to find out which conversation to resume.
-                    await self.conversationLookups[session.id]?()
+                    // A CLI that does not answer must not keep Ferv from quitting, though.
+                    await self.findConversationBeforeQuitting(session)
                     await session.end()
                 }
             }
         }
+    }
+
+    private func findConversationBeforeQuitting(_ session: LiveSession) async {
+        guard let find = conversationLookups[session.id] else { return }
+        let (finished, finish) = AsyncStream.makeStream(of: Void.self)
+        Task {
+            await find()
+            finish.finish()
+        }
+        let limit = Task {
+            try await Task.sleep(for: .seconds(3))
+            finish.finish()
+        }
+        for await _ in finished {}
+        limit.cancel()
     }
 
     private func saveRecords() {
@@ -403,17 +444,21 @@ public final class SessionModel {
     private func worktree(for draft: SessionDraft, in repository: Repository) async throws -> SavedWorktree {
         if let path = draft.reusedWorktreePath {
             await worktrees.reconcile(with: [repository])
-            if let saved = worktrees.saved(for: draft.itemID).first(where: { $0.path == path }) {
+            if let saved = worktrees.worktrees.first(where: { $0.path == path }) {
                 guard !worktrees.isRemoving(saved) else { throw LaunchError.beingRemoved }
+                if draft.kind == .pullRequest, !isInUse(saved, exceptBy: draft.itemID) {
+                    // Without a connection, or with local changes in the way, the agent starts from what is there.
+                    try? await git.fastForward(worktree: path, in: repository)
+                }
                 return saved
             }
             dropMissingWorktrees(in: repository)
             throw LaunchError("The saved worktree no longer exists. Check the new branch and run again.")
         }
-        let created = try await worktrees.create(
-            for: draft.itemID, named: "issue-\(draft.itemID.number)",
-            branch: draft.branch.trimmingCharacters(in: .whitespaces), in: repository
-        )
+        let branch = draft.branch.trimmingCharacters(in: .whitespaces)
+        let created = draft.kind == .issue
+            ? try await worktrees.create(for: draft.itemID, named: "issue-\(draft.itemID.number)", branch: branch, in: repository)
+            : try await worktrees.create(for: draft.itemID, named: "pr-\(draft.itemID.number)", checkingOut: branch, in: repository)
         // If the launch fails, the next attempt uses this worktree instead of another branch.
         update(draft.itemID) { $0.reusedWorktreePath = created.path }
         return created

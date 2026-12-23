@@ -59,7 +59,17 @@ public extension PromptInput {
             branch: branch,
             targetBranch: item.targetBranch ?? "",
             ciSummary: checks.isEmpty ? item.ciStatus.rawValue : "failed (\(checks.joined(separator: ", ")))",
-            latestReview: item.comments.last { $0.author != item.author }?.body ?? ""
+            latestReview: Self.openFeedback(on: item)
         )
+    }
+
+    /// The comments written since the last commit, or the latest one if all are older.
+    private static func openFeedback(on item: WorkItemDetail) -> String {
+        let comments = item.comments.filter { $0.author != item.author }
+        let lastCommit = item.commits.map(\.date).max() ?? .distantPast
+        let recent = comments.filter { $0.createdAt > lastCommit }
+        return (recent.isEmpty ? Array(comments.suffix(1)) : recent)
+            .map { comment in (comment.location.map { "[\($0)] " } ?? "") + comment.body }
+            .joined(separator: "\n\n")
     }
 }

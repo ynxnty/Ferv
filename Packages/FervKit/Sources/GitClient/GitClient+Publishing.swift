@@ -3,15 +3,56 @@ import Foundation
 
 extension GitClient: GitPublishing {
     public func changes(inWorktree path: String, against base: String, in repository: Repository) async throws -> BranchChanges {
+        let branch = try await currentBranch(at: path)
+        let tracking = try await fetch(branch: base, in: repository)
+        let start = try await output(["merge-base", tracking, "HEAD"], at: path).trimmingCharacters(in: .newlines)
+        return BranchChanges(
+            branch: branch,
+            commits: try await commits("\(tracking)..HEAD", at: path),
+            files: try await files(from: start, at: path),
+            uncommittedFiles: try await uncommittedFiles(at: path)
+        )
+    }
+
+    public func unpushedChanges(inWorktree path: String, in repository: Repository) async throws -> UnpushedChanges {
+        let branch = try await currentBranch(at: path)
+        let tracking = try await fetch(branch: branch, in: repository)
+        return UnpushedChanges(
+            changes: BranchChanges(
+                branch: branch,
+                commits: try await commits("\(tracking)..HEAD", at: path),
+                files: try await files(from: tracking, at: path),
+                uncommittedFiles: try await uncommittedFiles(at: path)
+            ),
+            replacedCommits: try await commits("HEAD..\(tracking)", at: path)
+        )
+    }
+
+    public func push(worktree path: String, branch: String, replacingHistory: Bool, in repository: Repository) async throws {
+        let remote = try await remoteName(of: repository)
+        // The lease alone compares with the last fetch, and Ferv fetches to show the changes.
+        // `--force-if-includes` also requires that this worktree once contained what is about to be replaced.
+        let force = replacingHistory ? ["--force-with-lease=\(branch)", "--force-if-includes"] : []
+        let result = await git(
+            ["push", "--porcelain", "--set-upstream"] + force + [remote, "refs/heads/\(branch):refs/heads/\(branch)"], at: path
+        )
+        guard result.exitCode != 0 else { return }
+        // With --porcelain, a refused branch is a line that starts with "!".
+        let refused = result.standardOutput.split(separator: "\n").contains { $0.hasPrefix("!") && $0.contains("[rejected]") }
+        if refused { throw GitError.remoteHasOtherCommits(branch) }
+        let message = result.standardError.trimmingCharacters(in: .whitespacesAndNewlines)
+        throw GitError.failed(message.isEmpty ? "git push failed." : message)
+    }
+
+    private func currentBranch(at path: String) async throws -> String {
         let branch = try await output(["branch", "--show-current"], at: path).trimmingCharacters(in: .newlines)
         guard !branch.isEmpty else { throw GitError.failed("HEAD is detached. Check out a branch in the worktree.") }
-        let remote = try await remoteName(of: repository)
-        let tracking = "refs/remotes/\(remote)/\(base)"
-        _ = try await output(["fetch", "--quiet", remote, "+refs/heads/\(base):\(tracking)"], at: path)
-        let start = try await output(["merge-base", tracking, "HEAD"], at: path).trimmingCharacters(in: .newlines)
+        return branch
+    }
 
-        let log = try await output(["log", "-z", "--format=%H%x1f%an%x1f%at%x1f%B", "\(tracking)..HEAD"], at: path)
-        let commits = log.split(separator: "\0").compactMap { record -> WorkItemCommit? in
+    private func commits(_ range: String, at path: String) async throws -> [WorkItemCommit] {
+        let log = try await output(["log", "-z", "--format=%H%x1f%an%x1f%at%x1f%B", range], at: path)
+        return log.split(separator: "\0").compactMap { record in
             let fields = record.split(separator: "\u{1F}", maxSplits: 3, omittingEmptySubsequences: false).map(String.init)
             guard fields.count == 4, let time = TimeInterval(fields[2]) else { return nil }
             return WorkItemCommit(
@@ -19,17 +60,6 @@ extension GitClient: GitPublishing {
                 date: Date(timeIntervalSince1970: time)
             )
         }
-        return BranchChanges(
-            branch: branch,
-            commits: commits,
-            files: try await files(from: start, at: path),
-            uncommittedFiles: try await uncommittedFiles(at: path)
-        )
-    }
-
-    public func push(worktree path: String, branch: String, in repository: Repository) async throws {
-        let remote = try await remoteName(of: repository)
-        _ = try await output(["push", "--set-upstream", remote, "refs/heads/\(branch):refs/heads/\(branch)"], at: path)
     }
 
     private func files(from start: String, at path: String) async throws -> [WorkItemFileDiff] {

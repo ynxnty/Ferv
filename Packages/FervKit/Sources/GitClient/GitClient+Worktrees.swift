@@ -11,25 +11,70 @@ extension GitClient: GitWorktrees {
             throw GitError.branchExists(branch)
         }
         let base = try await fetchDefaultBranch(of: repository)
+        return try await addWorktree(named: name, branch: branch, in: root) { path in
+            ["--no-track", "-b", branch, path, base]
+        }
+    }
+
+    public func createWorktree(named name: String, checkingOut branch: String, in repository: Repository) async throws -> GitWorktree {
+        let root = repository.localPath
+        let tracking = try await fetch(branch: branch, in: repository)
+        guard try await branches(in: repository).contains(branch) else {
+            return try await addWorktree(named: name, branch: branch, in: root) { path in
+                ["--track", "-b", branch, path, tracking]
+            }
+        }
+        // The local branch may contain work that was never pushed, so it is only moved forward.
+        if let user = try await checkouts(at: root).first(where: { $0.branch == branch }) {
+            throw GitError.branchCheckedOut(branch: branch, path: user.path)
+        }
+        if await isAncestor("refs/heads/\(branch)", of: tracking, at: root) {
+            _ = try await output(["branch", "--force", branch, tracking], at: root)
+        } else if await !isAncestor(tracking, of: "refs/heads/\(branch)", at: root) {
+            throw GitError.branchDiverged(branch)
+        }
+        return try await addWorktree(named: name, branch: branch, in: root) { path in [path, branch] }
+    }
+
+    public func fastForward(worktree path: String, in repository: Repository) async throws {
+        let branch = try await output(["branch", "--show-current"], at: path).trimmingCharacters(in: .newlines)
+        guard !branch.isEmpty else { return }
+        let tracking = try await fetch(branch: branch, in: repository)
+        guard await isAncestor("HEAD", of: tracking, at: path) else { return }
+        _ = try await output(["merge", "--ff-only", "--quiet", tracking], at: path)
+    }
+
+    private func addWorktree(
+        named name: String, branch: String, in root: String, arguments: (_ path: String) -> [String]
+    ) async throws -> GitWorktree {
         try await excludeWorktreeFolder(at: root)
         // Forget worktrees whose folder was deleted, so that their paths can be used again.
         _ = try await output(["worktree", "prune"], at: root)
-
         let path = Self.freePath(for: name, in: root)
-        _ = try await output(["worktree", "add", "--no-track", "-b", branch, path, base], at: root)
+        _ = try await output(["worktree", "add"] + arguments(path), at: root)
         return GitWorktree(path: path, branch: branch)
     }
 
+    private func isAncestor(_ ancestor: String, of descendant: String, at path: String) async -> Bool {
+        await git(["merge-base", "--is-ancestor", ancestor, descendant], at: path).exitCode == 0
+    }
+
     public func worktrees(in repository: Repository) async throws -> [GitWorktree] {
-        let list = try await output(["worktree", "list", "--porcelain", "-z"], at: repository.localPath)
-        // Each worktree is a group of fields that ends with an empty field. The first one is the main worktree.
-        let worktrees = list.components(separatedBy: "\0\0").dropFirst().compactMap { record -> GitWorktree? in
+        // The first one is the main worktree.
+        Array(try await checkouts(at: repository.localPath).dropFirst())
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    /// The main worktree, followed by the linked ones.
+    private func checkouts(at root: String) async throws -> [GitWorktree] {
+        let list = try await output(["worktree", "list", "--porcelain", "-z"], at: root)
+        // Each worktree is a group of fields that ends with an empty field.
+        return list.components(separatedBy: "\0\0").compactMap { record -> GitWorktree? in
             let fields = record.split(separator: "\0")
             guard let path = fields.first(where: { $0.hasPrefix("worktree ") })?.dropFirst("worktree ".count) else { return nil }
             let branch = fields.first { $0.hasPrefix("branch refs/heads/") }?.dropFirst("branch refs/heads/".count)
             return GitWorktree(path: String(path), branch: branch.map(String.init))
         }
-        return worktrees.filter { FileManager.default.fileExists(atPath: $0.path) }
     }
 
     public func branches(in repository: Repository) async throws -> Set<String> {
@@ -73,9 +118,14 @@ extension GitClient: GitWorktrees {
         guard let ref = head.split(separator: "\n").first(where: { $0.hasPrefix("ref: ") })?
             .dropFirst("ref: ".count).split(separator: "\t").first
         else { throw GitError.failed("The remote has no default branch.") }
-        let branch = ref.dropFirst("refs/heads/".count)
+        return try await fetch(branch: String(ref.dropFirst("refs/heads/".count)), in: repository)
+    }
+
+    /// Fetches one branch and returns the name of its remote-tracking branch.
+    func fetch(branch: String, in repository: Repository) async throws -> String {
+        let remote = try await remoteName(of: repository)
         let tracking = "refs/remotes/\(remote)/\(branch)"
-        _ = try await output(["fetch", "--quiet", remote, "+\(ref):\(tracking)"], at: root)
+        _ = try await output(["fetch", "--quiet", remote, "+refs/heads/\(branch):\(tracking)"], at: repository.localPath)
         return tracking
     }
 

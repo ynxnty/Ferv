@@ -66,7 +66,9 @@ GitHub の Issue / Pull Request を起点に、ローカルのコーディング
 | SESS-10 | P1 | 実行中または承認待ちの Session があるまま終了しようとすると確認し、続行すると CLI を終了し、プロセスを残さない |
 | SESS-11 | P1 | 再起動後、以前の Session が「停止」として残り、同じ会話を再開できる。CLI に会話が残っていない場合は、その旨を表示する |
 | SESS-13 | P1 | worktree で表示される Devin CLI の信頼確認は省かず、端末で応答する。省きたい場合は、設定の引数テンプレートに `--respect-workspace-trust false` を加える |
-| SESS-12 | P2 | PR にも Assign できる。PR のブランチで動かし、レビュー対応、CI 修正、Rebase のプリセットを選べる。CI が失敗していれば CI 修正を初期値にする |
+| SESS-12 | P2 | PR にも Assign できる。PR のブランチで動かし、レビュー対応、CI 修正、Rebase のプリセットを選べる。CI が失敗していれば CI 修正を、それ以外はレビュー対応を初期値にする |
+| SESS-14 | P2 | PR の Session では、変更を確認してから既存の PR に push できる。Rebase などで履歴が変わった場合は、置き換えられるコミットと `--force-with-lease` を使うことを確認画面に示す。worktree に取り込んだことのないコミットが GitHub にあれば push しない |
+| SESS-15 | P2 | fork から作られた PR には Assign できず、理由を表示する。push 先が別のリポジトリになり、外部のコードを手元で動かすことにもなるため |
 
 ## worktree
 
@@ -129,4 +131,3 @@ Devin CLI の実際の挙動は [docs/research/devin-cli.md](./research/devin-cl
 ## 未決事項
 
 - リポジトリの登録解除と、登録内容の変更。Prototype に該当する画面がない。
-- fork から作られた PR に Session を Assign できるようにするか(SESS-12)。

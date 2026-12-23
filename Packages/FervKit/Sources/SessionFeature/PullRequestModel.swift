@@ -71,7 +71,10 @@ public final class PullRequestModel: Identifiable {
         guard canSubmit, let changes else { return nil }
         var number: Int?
         await perform(\.isSubmitting) {
-            try await self.git.push(worktree: self.record.worktree.path, branch: changes.branch, in: self.repository)
+            try await self.git.push(
+                worktree: self.record.worktree.path, branch: changes.branch, replacingHistory: false,
+                in: self.repository
+            )
             // An earlier attempt may have created it although the answer was lost.
             self.existing = try await self.github.openPullRequest(from: changes.branch, in: self.repository.fullName)
             if let existing = self.existing {

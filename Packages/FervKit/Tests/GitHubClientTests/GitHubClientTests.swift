@@ -417,7 +417,7 @@ private func makeFixtureClient(
     let root = try makeTempDirectory()
     defer { try? FileManager.default.removeItem(at: root) }
     let pull = """
-    {"number":7,"title":"Fix auth","state":"open","merged":false,"merged_at":null,"user":{"login":"bob"},"body":"Closes #4","created_at":"2026-12-20T10:00:00Z","updated_at":"2026-12-21T10:00:00Z","labels":[],"assignees":[{"login":"bob"}],"milestone":null,"requested_reviewers":[{"login":"carol"}],"head":{"ref":"fix/auth","sha":"abc123"},"base":{"ref":"main","sha":"def456"},"html_url":"https://github.com/acme/web/pull/7"}
+    {"number":7,"title":"Fix auth","state":"open","merged":false,"merged_at":null,"user":{"login":"bob"},"body":"Closes #4","created_at":"2026-12-20T10:00:00Z","updated_at":"2026-12-21T10:00:00Z","labels":[],"assignees":[{"login":"bob"}],"milestone":null,"requested_reviewers":[{"login":"carol"}],"head":{"ref":"fix/auth","sha":"abc123","repo":{"full_name":"bob/web"}},"base":{"ref":"main","sha":"def456","repo":{"full_name":"acme/web"}},"html_url":"https://github.com/acme/web/pull/7"}
     """
     let comments = """
     [{"id":1,"user":{"login":"alice"},"body":"Please fix","created_at":"2026-12-21T11:00:00Z"}]
@@ -475,6 +475,7 @@ private func makeFixtureClient(
     #expect(detail.state == .open)
     #expect(detail.sourceBranch == "fix/auth")
     #expect(detail.targetBranch == "main")
+    #expect(detail.isFromFork)
     #expect(detail.ciStatus == .failed)
     #expect(detail.checks == [
         WorkItemCheck(name: "build", status: .passed),

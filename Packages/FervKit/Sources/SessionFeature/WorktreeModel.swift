@@ -64,7 +64,15 @@ public final class WorktreeModel {
 
     public func create(for item: WorkItemID, named name: String, branch: String, in repository: Repository) async throws -> SavedWorktree {
         if worktree(usingBranch: branch, in: repository) != nil { throw GitError.branchExists(branch) }
-        let created = try await git.createWorktree(named: name, branch: branch, in: repository)
+        return remember(try await git.createWorktree(named: name, branch: branch, in: repository), for: item, branch: branch)
+    }
+
+    /// Creates a worktree with the existing branch of a pull request.
+    public func create(for item: WorkItemID, named name: String, checkingOut branch: String, in repository: Repository) async throws -> SavedWorktree {
+        remember(try await git.createWorktree(named: name, checkingOut: branch, in: repository), for: item, branch: branch)
+    }
+
+    private func remember(_ created: GitWorktree, for item: WorkItemID, branch: String) -> SavedWorktree {
         let saved = SavedWorktree(itemID: item, path: created.path, branch: created.branch ?? branch, createdAt: now())
         worktrees.append(saved)
         store.save(worktrees)
