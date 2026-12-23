@@ -6,7 +6,8 @@ Feature-Based Local SwiftPM を採用し、Feature ごとにパッケージを�
 |---|---|---|
 | `Domain` | 型と、外部操作のプロトコル | なし |
 | `DesignSystem` | 色、ボタンなどの共通 UI | なし |
-| `RepositoryFeature` `WorkItemFeature` `SessionFeature` `BoardFeature` `SettingsFeature` | 画面とその状態 | `Domain` `DesignSystem` |
+| `RepositoryFeature` `WorkItemFeature` `BoardFeature` `SettingsFeature` | 画面とその状態 | `Domain` `DesignSystem` |
+| `SessionFeature` | 画面とその状態 | `Domain` `DesignSystem`、外部の `SwiftTerm`(端末の表示) |
 | `GitHubClient` `GitClient` `AgentClient` `Persistence` | `Domain` のプロトコルの実装 | `Domain` |
 
 Xcode プロジェクトの `App` は、起動と組み立てだけを行う。Feature 同士は依存せず、Feature をまたぐ画面(詳細の中の Session タブなど)は `App` で組み合わせる。

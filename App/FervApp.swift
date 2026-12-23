@@ -20,9 +20,10 @@ struct FervApp: App {
     init() {
         let github = GitHubClient()
         let git = GitClient()
+        let agent = AgentClient()
         let settings = SettingsModel(
             repository: UserDefaultsSettingsRepository(),
-            agentClient: AgentClient(),
+            agentClient: agent,
             github: github
         )
         let worktrees = WorktreeModel(git: git, store: UserDefaultsWorktreeStore())
@@ -41,6 +42,7 @@ struct FervApp: App {
             settings: settings.settings,
             worktrees: worktrees,
             git: git,
+            agent: agent,
             draftStore: UserDefaultsSessionDraftStore()
         ))
     }

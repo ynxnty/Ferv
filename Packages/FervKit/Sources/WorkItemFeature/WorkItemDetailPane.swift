@@ -125,6 +125,7 @@ private struct WorkItemDetailHeader: View {
                     if let icon { Image(systemName: icon).font(.ui(11)) }
                     Text(model.translate(title))
                     if let count { CountPill(count: count) }
+                    if tab == .session { slots.status(item.id) }
                 }
                 .font(.ui(12, .medium))
                 .foregroundStyle(active ? Palette.text : Palette.textMuted)

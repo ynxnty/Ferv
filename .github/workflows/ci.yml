@@ -35,7 +35,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Build
-        run: xcodebuild build -project Ferv.xcodeproj -scheme Ferv -destination 'platform=macOS' -derivedDataPath build
+        # SwiftTerm generates a version constant with a build plugin, which Xcode only runs after approval.
+        # Its Metal shader is excluded: Ferv does not use that renderer, and compiling it needs the Metal Toolchain.
+        run: >-
+          xcodebuild build -project Ferv.xcodeproj -scheme Ferv -destination 'platform=macOS' -derivedDataPath build
+          -skipPackagePluginValidation EXCLUDED_SOURCE_FILE_NAMES=Shaders.metal
       - name: Launch and wait for the window
         run: |
           build/Build/Products/Debug/Ferv.app/Contents/MacOS/Ferv &

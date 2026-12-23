@@ -312,5 +312,18 @@
  "Replace your edited prompt?": "編集したプロンプトを置き換えますか?",
  "Replace": "置き換える",
  "Choosing a preset discards the text you wrote.": "プリセットを選ぶと、入力した内容は破棄されます。",
- "Model": "モデル"
+ "Model": "モデル",
+ "Status unknown": "状態不明",
+ "Awaiting approval": "承認待ち",
+ "Awaiting an answer": "質問待ち",
+ "Ready for input": "入力待ち",
+ "End session": "セッションを終了",
+ "The selection in the terminal may have moved. Approve there.": "端末で選択が動いた可能性があります。端末で承認してください。",
+ "Deny": "拒否",
+ "The CLI could not be started. See the message above.": "CLI を起動できませんでした。上のメッセージを確認してください。",
+ "The CLI ended with an error (exit code {{code}}). See the output above.": "CLI がエラーで終了しました(終了コード {{code}})。上の出力を確認してください。",
+ "The CLI was ended by the system (signal {{signal}}).": "CLI がシステムによって終了されました(シグナル {{signal}})。",
+ "End the session before removing its worktree.": "worktree を削除するには、先にセッションを終了してください。",
+ "{{name}} was not found. Check its path in Settings.": "{{name}} が見つかりません。設定でパスを確認してください。",
+ "The saved worktree no longer exists. Check the new branch and run again.": "保存済みの worktree がなくなっています。新しいブランチを確認して、もう一度実行してください。"
 }

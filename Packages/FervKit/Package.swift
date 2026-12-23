@@ -11,6 +11,10 @@ let package = Package(
     products: [
         .library(name: "FervKit", targets: ["Domain", "DesignSystem"] + features + clients),
     ],
+    dependencies: [
+        // Exact, because terminal output is untrusted input: read the advisories before changing the version.
+        .package(url: "https://github.com/migueldeicaza/SwiftTerm", exact: "1.21.0"),
+    ],
     targets: [
         .target(name: "Domain", resources: [.process("Resources")]),
         .target(name: "DesignSystem"),
@@ -24,6 +28,12 @@ let package = Package(
         .testTarget(name: "WorkItemFeatureTests", dependencies: ["Domain", "WorkItemFeature"]),
         .testTarget(name: "SessionFeatureTests", dependencies: ["Domain", "SessionFeature"]),
     ]
-    + features.map { .target(name: $0, dependencies: ["Domain", "DesignSystem"]) }
+    + features.map { name in
+        .target(
+            name: name,
+            dependencies: ["Domain", "DesignSystem"]
+                + (name == "SessionFeature" ? [.product(name: "SwiftTerm", package: "SwiftTerm")] : [])
+        )
+    }
     + clients.map { .target(name: $0, dependencies: ["Domain"]) }
 )

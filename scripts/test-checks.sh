@@ -32,8 +32,9 @@ expect_failure "a declared dependency between features" \
   "SessionFeature: must not depend on WorkItemFeature" \
   "$root/scripts/check-architecture.py" "$work/declared"
 
-echo 'import WorkItemFeature' >>"$work/undeclared/Sources/SessionFeature/SessionFeature.swift"
+# BoardFeature has no external packages. Building those first would hide the check behind another error.
+echo 'import WorkItemFeature' >>"$work/undeclared/Sources/BoardFeature/BoardFeature.swift"
 expect_failure "an undeclared import" \
-  "Target SessionFeature imports another target (WorkItemFeature) in the package without declaring it a dependency" \
-  swift build --package-path "$work/undeclared" --target SessionFeature \
+  "Target BoardFeature imports another target (WorkItemFeature) in the package without declaring it a dependency" \
+  swift build --package-path "$work/undeclared" --target BoardFeature \
   --explicit-target-dependency-import-check error

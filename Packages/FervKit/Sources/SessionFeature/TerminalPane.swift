@@ -1,0 +1,111 @@
+import DesignSystem
+import Domain
+import SwiftUI
+
+/// The terminal of a Session with its status and approval buttons.
+struct TerminalPane: View {
+    @Environment(SessionModel.self) private var model
+    let session: LiveSession
+
+    var body: some View {
+        VStack(spacing: 0) {
+            statusBar
+            TerminalScreenView(screen: session.screen)
+                .id(session.id)
+                .padding(8)
+            if session.status == .waitingForApproval { approvalBar }
+            if session.status == .stopped { stoppedBar }
+        }
+        .background(Term.bg)
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Term.border))
+        .environment(\.colorScheme, .dark)
+    }
+
+    private var statusBar: some View {
+        HStack(spacing: 8) {
+            Label("\(session.profile.name) · \(session.profile.model)", systemImage: "terminal")
+                .fontWeight(.semibold)
+                .foregroundStyle(Term.bright)
+                .padding(.horizontal, 8).padding(.vertical, 2)
+                .background(RoundedRectangle(cornerRadius: 4).fill(Term.chip))
+            Label(session.worktree.branch, systemImage: "arrow.triangle.branch")
+                .foregroundStyle(Term.text).lineLimit(1).truncationMode(.middle)
+                .help(session.worktree.path)
+            Spacer()
+            HStack(spacing: 6) {
+                SessionStatusDot(status: session.status)
+                Text(model.translate(session.status.title))
+            }
+            .foregroundStyle(Term.text)
+            if session.isLive {
+                Button(model.translate("End session")) { Task { await session.end() } }
+                    .buttonStyle(TerminalButtonStyle())
+                    .disabled(session.isEnding)
+            }
+        }
+        .font(.mono(11))
+        .padding(.horizontal, 14).padding(.vertical, 8)
+        .background(Term.bar)
+        .overlay(alignment: .bottom) { Rectangle().fill(Term.border).frame(height: 1) }
+    }
+
+    private var approvalBar: some View {
+        HStack {
+            Text(model.translate(
+                session.canApprove
+                    ? "Command awaiting confirmation"
+                    : "The selection in the terminal may have moved. Approve there."
+            ))
+            .font(.mono(11)).foregroundStyle(Term.prompt)
+            Spacer()
+            Button(model.translate("Approve")) { session.answer(.approve) }
+                .buttonStyle(TerminalButtonStyle(prominent: true))
+                .disabled(!session.canApprove)
+            Button(model.translate("Deny")) { session.answer(.deny) }
+                .buttonStyle(TerminalButtonStyle())
+        }
+        .padding(.horizontal, 14).padding(.vertical, 8)
+        .background(Term.delBg)
+        .overlay(alignment: .top) { Rectangle().fill(Term.border).frame(height: 1) }
+    }
+
+    private var stoppedBar: some View {
+        HStack {
+            Image(systemName: session.failed ? "exclamationmark.triangle.fill" : "stop.circle")
+            Text(stoppedReason)
+            Spacer()
+        }
+        .font(.mono(11))
+        .foregroundStyle(session.failed ? Term.error : Term.text)
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .background(Term.bar)
+        .overlay(alignment: .top) { Rectangle().fill(Term.border).frame(height: 1) }
+    }
+
+    private var stoppedReason: String {
+        guard session.failed, let exit = session.exit else { return model.translate("Session ended.") }
+        switch exit {
+        case .code(127), .code(126):
+            return model.translate("The CLI could not be started. See the message above.")
+        case .code(let code):
+            return model.translate("The CLI ended with an error (exit code {{code}}). See the output above.", ["code": code])
+        case .signal(let signal):
+            return model.translate("The CLI was ended by the system (signal {{signal}}).", ["signal": signal])
+        }
+    }
+}
+
+struct TerminalButtonStyle: ButtonStyle {
+    var prominent = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.mono(11, .medium))
+            .foregroundStyle(prominent ? Term.bg : Term.bright)
+            .padding(.horizontal, 10).padding(.vertical, 4)
+            .background(RoundedRectangle(cornerRadius: 4).fill(prominent ? Term.success : Term.chip))
+            .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
+    }
+}
