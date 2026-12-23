@@ -402,5 +402,10 @@
  "View": "画面",
  "The agent is waiting for your approval.": "エージェントが承認を待っています。",
  "The agent has a question.": "エージェントから質問があります。",
- "The agent has finished.": "エージェントの作業が完了しました。"
+ "The agent has finished.": "エージェントの作業が完了しました。",
+ "The worktree is on {{current}}, but this pull request uses {{branch}}. Check out that branch first.": "worktree は {{current}} をチェックアウトしていますが、このプルリクエストのブランチは {{branch}} です。先にそのブランチをチェックアウトしてください。",
+ "The worktree is on {{branch}}. Move the commits to their own branch first.": "worktree が {{branch}} をチェックアウトしています。先に、コミットを専用のブランチに移してください。",
+ "The session of #{{id}} is still working. It will be ended.": "#{{id}} のセッションが作業中です。続行すると終了します。",
+ "The session of #{{id}} will be ended.": "#{{id}} のセッションは終了します。",
+ "New commits were pushed since you opened this pull request. Check them before merging.": "このプルリクエストを開いた後に、新しいコミットが push されました。マージする前に確認してください。"
 }

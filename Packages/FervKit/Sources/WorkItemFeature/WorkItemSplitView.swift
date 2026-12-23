@@ -83,7 +83,7 @@ struct WorkItemListColumn: View {
         }
         .background(Palette.surface)
         .sheet(item: $newItem) { item in
-            NewItemSheet(model: item) { id in Task { await model.showChanged(id, in: item.repository) } }
+            NewItemSheet(model: item) { id in Task { await model.showCreated(id, in: item.repository) } }
         }
     }
 }

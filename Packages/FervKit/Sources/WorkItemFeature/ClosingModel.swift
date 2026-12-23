@@ -12,7 +12,10 @@ public final class ClosingModel: Identifiable {
         case close
     }
 
-    public let item: WorkItemDetail
+    /// Refreshed when the confirmation opens, so that it shows the current checks.
+    public private(set) var item: WorkItemDetail
+    /// Whether the pull request has commits that were not on screen before.
+    public private(set) var hasNewCommits = false
     public let action: Action
     public let localWork: LocalWork
     /// Whether to remove the worktree as well. Work that would be lost is confirmed separately (WT-4).
@@ -23,12 +26,12 @@ public final class ClosingModel: Identifiable {
     public private(set) var failure: String?
 
     private let language: Language
-    private let github: any GitHubClosing
+    private let github: any GitHub & GitHubClosing
     private let mergeMethods: any MergeMethodStore
 
     init(
         item: WorkItemDetail, action: Action, localWork: LocalWork, language: Language,
-        github: any GitHubClosing, mergeMethods: any MergeMethodStore
+        github: any GitHub & GitHubClosing, mergeMethods: any MergeMethodStore
     ) {
         self.item = item
         self.action = action
@@ -42,6 +45,12 @@ public final class ClosingModel: Identifiable {
         I18n.translate(language, text, vars)
     }
 
+    /// A Session of another item only ends if its work is merged or its worktree goes away.
+    public var endsSession: Bool {
+        guard let owner = localWork.sessionItem else { return false }
+        return owner == item.id || action == .merge || removesWorktree
+    }
+
     public var canSubmit: Bool {
         guard !isSubmitting else { return false }
         return action == .close || (options?.blocker == nil && method != nil)
@@ -51,7 +60,11 @@ public final class ClosingModel: Identifiable {
         guard action == .merge else { return }
         failure = nil
         do {
+            async let fresh = github.fetchWorkItemDetail(item.id)
             let options = try await github.mergeOptions(for: item.id)
+            let current = try await fresh
+            hasNewCommits = current.headSHA != item.headSHA
+            item = current
             self.options = options
             let last = mergeMethods.method(for: item.id.repository)
             method = last.flatMap { options.methods.contains($0) ? $0 : nil } ?? options.methods.first

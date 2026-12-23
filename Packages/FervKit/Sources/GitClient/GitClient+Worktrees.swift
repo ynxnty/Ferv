@@ -20,9 +20,12 @@ extension GitClient: GitWorktrees {
         let root = repository.localPath
         let tracking = try await fetch(branch: branch, in: repository)
         guard try await branches(in: repository).contains(branch) else {
-            return try await addWorktree(named: name, branch: branch, in: root) { path in
-                ["--track", "-b", branch, path, tracking]
+            let created = try await addWorktree(named: name, branch: branch, in: root) { path in
+                ["--no-track", "-b", branch, path, tracking]
             }
+            // Fails in clones that only follow one branch, where Git has no place to record it. Ferv does not need it.
+            _ = await git(["branch", "--set-upstream-to=\(tracking.replacingOccurrences(of: "refs/remotes/", with: ""))", branch], at: root)
+            return created
         }
         // The local branch may contain work that was never pushed, so it is only moved forward.
         if let user = try await checkouts(at: root).first(where: { $0.branch == branch }) {

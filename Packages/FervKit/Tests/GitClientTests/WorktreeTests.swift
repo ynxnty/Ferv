@@ -40,6 +40,11 @@ struct Sandbox {
     }
 
     @discardableResult
+    func run(_ arguments: [String], at path: String? = nil) async throws -> String {
+        try await Self.git(["-C", path ?? repository.localPath] + arguments)
+    }
+
+    @discardableResult
     func run(_ arguments: String..., at path: String? = nil) async throws -> String {
         try await Self.git(["-C", path ?? repository.localPath] + arguments)
     }

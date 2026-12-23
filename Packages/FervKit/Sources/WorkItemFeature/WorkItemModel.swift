@@ -45,6 +45,8 @@ public final class WorkItemModel {
     public private(set) var viewer: String?
     /// Comments being written, by item. They stay until they were posted.
     public var commentDrafts: [WorkItemID: String] = [:]
+    /// Comments for reviews being written, by item.
+    public var reviewDrafts: [WorkItemID: String] = [:]
     /// Items with a change that is being sent to GitHub.
     public private(set) var changing: Set<WorkItemID> = []
     /// Why the last change to an item failed.
@@ -57,6 +59,10 @@ public final class WorkItemModel {
     private let autoSyncInterval: Duration
     private var syncingRepositories: Set<String> = []
     private var loadingDetails: Set<WorkItemID> = []
+    /// Items created in Ferv that no list from GitHub has contained so far.
+    private var createdItems: [WorkItemID: WorkItemSummary] = [:]
+    /// Counts changes made on GitHub, to recognize lists that were fetched before them.
+    private var changeCount = 0
 
     public init(
         github: any GitHub & GitHubEditing & GitHubPullRequests & GitHubClosing,
@@ -168,7 +174,14 @@ public final class WorkItemModel {
 
         if viewer == nil, case .connected(let username) = await github.connection() { viewer = username }
         do {
-            let items = try await github.fetchWorkItems(in: repository.fullName)
+            var items: [WorkItemSummary]
+            var count: Int
+            repeat {
+                count = changeCount
+                items = try await github.fetchWorkItems(in: repository.fullName)
+                // A list from before a change would bring back the old state.
+            } while count != changeCount
+            items = includingCreated(items, in: repository)
             cache.saveSummaries(items, for: repository.fullName)
             var state = cache.loadSyncState(for: repository.fullName)
             state.lastSyncedAt = now()
@@ -186,21 +199,36 @@ public final class WorkItemModel {
             }
         } catch {
             commitSyncFailure(Self.failure(from: error), for: repository.fullName)
+            return
+        }
+        // Checks and comments change without the list showing it, so the open item is refreshed as well.
+        if trigger == .periodic || trigger == .appBecameActive, let id = selectedItemID, id.belongs(to: repository) {
+            await fetchDetail(id)
         }
     }
 
-    /// Shows an item that Ferv has just created or changed on GitHub.
-    public func showChanged(_ id: WorkItemID, in repository: Repository) async {
-        // A sync that started before the change could bring back the old state.
-        while syncingRepositories.contains(repository.id) { try? await Task.sleep(for: .milliseconds(50)) }
-        await sync(repository: repository, trigger: .manual)
+    /// Opens an item that Ferv has just created on GitHub.
+    public func showCreated(_ id: WorkItemID, in repository: Repository) async {
+        changeCount += 1
         await reveal(id, in: repository)
-        // GitHub's list can lag behind for a moment.
-        if let detail, detail.id == id, !summaries.contains(where: { $0.id == id }) {
-            summaries.insert(detail.summary, at: 0)
-            cache.saveSummaries(summaries, for: repository.fullName)
-            filter = WorkItemFilter(kind: detail.kind)
-        }
+        guard let created = cache.loadDetail(id) else { return await sync(repository: repository, trigger: .manual) }
+        if activeRepository?.id == repository.id, selectedItemID == id { filter = WorkItemFilter(kind: created.kind) }
+        createdItems[id] = created.summary
+        if activeRepository?.id == repository.id { summaries = includingCreated(summaries, in: repository) }
+        await sync(repository: repository, trigger: .manual)
+    }
+
+    /// Adds new items that GitHub's list does not contain yet. It can lag behind for a moment.
+    private func includingCreated(_ items: [WorkItemSummary], in repository: Repository) -> [WorkItemSummary] {
+        for id in items.map(\.id) { createdItems[id] = nil }
+        return createdItems.values.filter { $0.id.belongs(to: repository) } + items
+    }
+
+    /// Loads the new state of an item that was changed on GitHub, without navigating to it.
+    public func refresh(_ id: WorkItemID) async {
+        changeCount += 1
+        await refreshDetail(id)
+        if let repository = activeRepository, id.belongs(to: repository) { await sync(repository: repository, trigger: .manual) }
     }
 
     private func clearExpiredRateLimit(for repository: Repository) {
@@ -310,12 +338,6 @@ public final class WorkItemModel {
         ClosingModel(item: item, action: action, localWork: localWork, language: language, github: github, mergeMethods: mergeMethods)
     }
 
-    /// Shows the new state of an item that was merged or closed, and of issues that this closed as well.
-    public func refreshAfterClosing(_ id: WorkItemID) async {
-        await refreshDetail(id)
-        if let repository = activeRepository, id.belongs(to: repository) { await sync(repository: repository, trigger: .manual) }
-    }
-
     /// Why the user cannot review a pull request, or nil if they can.
     public func reviewBlocker(for item: WorkItemDetail) -> String? {
         if isOffline { return translate("Not available offline.") }
@@ -350,6 +372,7 @@ public final class WorkItemModel {
         var succeeded = true
         do {
             try await work()
+            changeCount += 1
         } catch {
             changeFailures[id] = ErrorMessage.text(for: error, language: language)
             succeeded = false

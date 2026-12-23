@@ -102,20 +102,27 @@ struct FervRootView: View {
         }
         .sheet(item: $pullRequest) { pullRequest in
             PullRequestSheet(model: pullRequest) { id in
-                Task { await workItems.showChanged(id, in: pullRequest.repository) }
+                // An existing pull request only got new commits.
+                Task {
+                    if pullRequest.existing == nil {
+                        await workItems.showCreated(id, in: pullRequest.repository)
+                    } else {
+                        await workItems.refresh(id)
+                    }
+                }
             }
             .preferredColorScheme(model.colorScheme)
         }
         .sheet(item: $push) { push in
             PushSheet(model: push) {
-                Task { await workItems.showChanged(push.record.itemID, in: push.repository) }
+                Task { await workItems.refresh(push.record.itemID) }
             }
             .preferredColorScheme(model.colorScheme)
         }
         .sheet(item: $newItem) { item in
             NewItemSheet(model: item) { id in
                 boardDetailOpen = true
-                Task { await workItems.showChanged(id, in: item.repository) }
+                Task { await workItems.showCreated(id, in: item.repository) }
             }
             .preferredColorScheme(model.colorScheme)
         }
@@ -138,6 +145,12 @@ struct FervRootView: View {
             guard let item else { return }
             notifier.clicked = nil
             open(item)
+        }
+        .onChange(of: workItems.summaries) { _, items in
+            // Keeps the count in the sidebar in step with the list.
+            if let repository = workItems.activeRepository, workItems.lastSyncedAt != nil {
+                repositories.openCounts[repository.id] = items.count { $0.state.isOpen }
+            }
         }
         .onChange(of: worktrees.worktrees) {
             repositories.repositories.forEach(sessions.dropMissingWorktrees)
@@ -170,9 +183,12 @@ struct FervRootView: View {
         Task {
             if let repository = repositories.repository(named: closing.item.id.repository) {
                 let worktree = closing.removesWorktree ? closing.localWork.worktree : nil
-                await sessions.finish(closing.item.id, removing: worktree, in: repository)
+                await sessions.finish(
+                    closing.item.id, endingSessionOf: closing.endsSession ? closing.localWork.sessionItem : nil,
+                    removing: worktree, in: repository
+                )
             }
-            await workItems.refreshAfterClosing(closing.item.id)
+            await workItems.refresh(closing.item.id)
         }
     }
 
@@ -255,7 +271,7 @@ struct FervRootView: View {
                                 language: model.settings.language, git: git, github: github
                             )
                         } else {
-                            push = PushModel(record: record, repository: repository, language: model.settings.language, git: git)
+                            push = PushModel(record: record, branch: item.sourceBranch ?? record.worktree.branch, repository: repository, language: model.settings.language, git: git)
                         }
                     }
                 }

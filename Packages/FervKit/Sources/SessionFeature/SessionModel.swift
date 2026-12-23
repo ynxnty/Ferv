@@ -45,6 +45,8 @@ public final class SessionModel {
     /// Set by the app. Without it, Sessions work the same but nothing is announced.
     public weak var notifier: (any SessionNotifying)?
     private var isQuitting = false
+    /// Items that were merged or closed while their CLI was about to start.
+    private var abandonedLaunches: Set<WorkItemID> = []
     private var conversationLookups: [LiveSession.ID: @MainActor () async -> Void] = [:]
     private let conversationPollInterval: Duration
 
@@ -291,7 +293,7 @@ public final class SessionModel {
     private func launch(
         _ record: SessionRecord, start: AgentLaunch.Start, executable: String, knownConversations: Set<String>?
     ) throws {
-        guard !isQuitting else { throw CancellationError() }
+        guard !isQuitting, !abandonedLaunches.contains(record.itemID) else { throw CancellationError() }
         let process = try agent.start(AgentLaunch(
             profile: record.profile, executablePath: executable, start: start, directory: record.worktree.path,
             size: TerminalSize(columns: 110, rows: 40)
@@ -422,19 +424,31 @@ public final class SessionModel {
 
     /// What merging or closing an item affects on this Mac.
     public func localWork(for item: WorkItemDetail, in repository: Repository) -> LocalWork {
-        LocalWork(
-            hasDraft: drafts[item.id] != nil,
-            liveSession: sessions[item.id].flatMap { $0.isLive ? $0.status : nil },
-            worktree: records[item.id].flatMap { record in worktrees.worktrees.first { $0.path == record.worktree.path } }
-                ?? reusableWorktrees(for: item.id, sourceBranch: item.sourceBranch, in: repository).first
+        // The branch name of a fork says nothing about branches of this repository.
+        let sourceBranch = item.isFromFork ? nil : item.sourceBranch
+        let worktree = records[item.id].flatMap { record in worktrees.worktrees.first { $0.path == record.worktree.path } }
+            ?? reusableWorktrees(for: item.id, sourceBranch: sourceBranch, in: repository).first
+        let session = sessions[item.id].flatMap { $0.isLive ? $0 : nil }
+            ?? liveSessions.first { $0.worktree.path == worktree?.path }
+        // A Session that is just being launched counts as working.
+        let status = launching.contains(item.id) ? .unknown : session?.status
+        return LocalWork(
+            hasDraft: drafts[item.id] != nil && !launching.contains(item.id),
+            liveSession: status,
+            sessionItem: launching.contains(item.id) ? item.id : session?.itemID,
+            worktree: worktree
         )
     }
 
     /// Ends the work on an item that was merged or closed.
     /// Removing the worktree asks for confirmation if unsaved work would be lost.
-    public func finish(_ id: WorkItemID, removing worktree: SavedWorktree?, in repository: Repository) async {
+    /// - Parameter sessionItem: The item whose Session to end, as the user was told.
+    public func finish(_ id: WorkItemID, endingSessionOf sessionItem: WorkItemID?, removing worktree: SavedWorktree?, in repository: Repository) async {
+        abandonedLaunches.insert(id)
+        while launching.contains(id) { try? await Task.sleep(for: .milliseconds(50)) }
+        abandonedLaunches.remove(id)
         discardDraft(id)
-        await sessions[id]?.end()
+        if let sessionItem { await sessions[sessionItem]?.end() }
         if let worktree { await worktrees.requestRemoval(of: worktree, in: repository) }
     }
 

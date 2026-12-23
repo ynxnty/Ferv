@@ -5,11 +5,14 @@ extension GitClient: GitPublishing {
     public func changes(inWorktree path: String, against base: String, in repository: Repository) async throws -> BranchChanges {
         let branch = try await currentBranch(at: path)
         let tracking = try await fetch(branch: base, in: repository)
-        let start = try await output(["merge-base", tracking, "HEAD"], at: path).trimmingCharacters(in: .newlines)
+        // The agent may commit at any time, so everything refers to one fixed commit.
+        let head = try await headCommit(at: path)
+        let start = try await output(["merge-base", tracking, head], at: path).trimmingCharacters(in: .newlines)
         return BranchChanges(
             branch: branch,
-            commits: try await commits("\(tracking)..HEAD", at: path),
-            files: try await files(from: start, at: path),
+            head: head,
+            commits: try await commits("\(tracking)..\(head)", at: path),
+            files: try await files(from: start, to: head, at: path),
             uncommittedFiles: try await uncommittedFiles(at: path)
         )
     }
@@ -17,26 +20,34 @@ extension GitClient: GitPublishing {
     public func unpushedChanges(inWorktree path: String, in repository: Repository) async throws -> UnpushedChanges {
         let branch = try await currentBranch(at: path)
         let tracking = try await fetch(branch: branch, in: repository)
+        let head = try await headCommit(at: path)
         return UnpushedChanges(
             changes: BranchChanges(
                 branch: branch,
-                commits: try await commits("\(tracking)..HEAD", at: path),
-                files: try await files(from: tracking, at: path),
+                head: head,
+                commits: try await commits("\(tracking)..\(head)", at: path),
+                files: try await files(from: tracking, to: head, at: path),
                 uncommittedFiles: try await uncommittedFiles(at: path)
             ),
-            replacedCommits: try await commits("HEAD..\(tracking)", at: path)
+            replacedCommits: try await commits("\(head)..\(tracking)", at: path)
         )
     }
 
-    public func push(worktree path: String, branch: String, replacingHistory: Bool, in repository: Repository) async throws {
+    public func push(
+        worktree path: String, commit: String, to branch: String, replacingHistory: Bool, in repository: Repository
+    ) async throws {
         let remote = try await remoteName(of: repository)
         // The lease alone compares with the last fetch, and Ferv fetches to show the changes.
         // `--force-if-includes` also requires that this worktree once contained what is about to be replaced.
         let force = replacingHistory ? ["--force-with-lease=\(branch)", "--force-if-includes"] : []
         let result = await git(
-            ["push", "--porcelain", "--set-upstream"] + force + [remote, "refs/heads/\(branch):refs/heads/\(branch)"], at: path
+            ["push", "--porcelain"] + force + [remote, "\(commit):refs/heads/\(branch)"], at: path
         )
-        guard result.exitCode != 0 else { return }
+        guard result.exitCode != 0 else {
+            // Only a convenience for whoever uses the worktree next.
+            _ = await git(["branch", "--set-upstream-to=\(remote)/\(branch)", branch], at: path)
+            return
+        }
         // With --porcelain, a refused branch is a line that starts with "!".
         let refused = result.standardOutput.split(separator: "\n").contains { $0.hasPrefix("!") && $0.contains("[rejected]") }
         if refused { throw GitError.remoteHasOtherCommits(branch) }
@@ -48,6 +59,10 @@ extension GitClient: GitPublishing {
         let branch = try await output(["branch", "--show-current"], at: path).trimmingCharacters(in: .newlines)
         guard !branch.isEmpty else { throw GitError.failed("HEAD is detached. Check out a branch in the worktree.") }
         return branch
+    }
+
+    private func headCommit(at path: String) async throws -> String {
+        try await output(["rev-parse", "HEAD"], at: path).trimmingCharacters(in: .newlines)
     }
 
     private func commits(_ range: String, at path: String) async throws -> [WorkItemCommit] {
@@ -62,10 +77,10 @@ extension GitClient: GitPublishing {
         }
     }
 
-    private func files(from start: String, at path: String) async throws -> [WorkItemFileDiff] {
+    private func files(from start: String, to end: String, at path: String) async throws -> [WorkItemFileDiff] {
         // The user's configuration may change how diffs are printed.
         let diff = { (format: [String]) in
-            try await output(["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames"] + format + [start, "HEAD"], at: path)
+            try await output(["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames"] + format + [start, end], at: path)
         }
         let counts = try await diff(["--numstat", "-z"]).split(separator: "\0")
         // Lines inside a file's diff always start with a space, a sign, or a backslash.

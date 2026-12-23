@@ -13,11 +13,15 @@ private actor FakePublishing: GitPublishing, GitHubPullRequests {
     var replaced: [WorkItemCommit] = []
     private(set) var log: [String] = []
 
+    func set(branch: String) {
+        changes = BranchChanges(branch: branch, head: "abc", commits: changes.commits, files: [])
+    }
+
     func set(replaced: [WorkItemCommit]) { self.replaced = replaced }
 
     init(commits: Int = 1, uncommitted: [String] = []) {
         changes = BranchChanges(
-            branch: "feat/issue-4",
+            branch: "feat/issue-4", head: "abc",
             commits: (0..<commits).map {
                 WorkItemCommit(sha: "\($0)", message: "Commit \($0)", author: "a", date: Date(timeIntervalSince1970: 0))
             },
@@ -40,9 +44,9 @@ private actor FakePublishing: GitPublishing, GitHubPullRequests {
         UnpushedChanges(changes: changes, replacedCommits: replaced)
     }
 
-    func push(worktree path: String, branch: String, replacingHistory: Bool, in repository: Repository) async throws {
+    func push(worktree path: String, commit: String, to branch: String, replacingHistory: Bool, in repository: Repository) async throws {
         if let pushFailure { throw pushFailure }
-        log.append("push \(branch)" + (replacingHistory ? " replacing" : ""))
+        log.append("push \(commit) \(branch)" + (replacingHistory ? " replacing" : ""))
     }
 
     func branches(in repository: String) async throws -> RepositoryBranches {
@@ -82,7 +86,7 @@ private func makeModel(_ fake: FakePublishing) -> PullRequestModel {
 
     let id = await model.submit()
     #expect(id == WorkItemID(repository: "acme/web", number: 30))
-    #expect(await fake.log.suffix(2) == ["push feat/issue-4", "create Crash | Closes #4 | feat/issue-4 > release"])
+    #expect(await fake.log.suffix(2) == ["push abc feat/issue-4", "create Crash | Closes #4 | feat/issue-4 > release"])
 }
 
 @MainActor
@@ -137,7 +141,7 @@ private func makeModel(_ fake: FakePublishing) -> PullRequestModel {
     let fake = FakePublishing()
     let worktree = SavedWorktree(itemID: item, path: "/tmp/w", branch: "feat/issue-4", createdAt: Date())
     let record = SessionRecord(itemID: item, kind: .pullRequest, profile: .devinCLI, worktree: worktree, startedAt: Date())
-    let model = PushModel(record: record, repository: web, language: .en, git: fake)
+    let model = PushModel(record: record, branch: "feat/issue-4", repository: web, language: .en, git: fake)
     #expect(await !model.submit())
 
     await model.load()
@@ -148,9 +152,40 @@ private func makeModel(_ fake: FakePublishing) -> PullRequestModel {
     await model.load()
     #expect(model.replacesHistory)
     #expect(await model.submit())
-    #expect(await fake.log == ["push feat/issue-4", "push feat/issue-4 replacing"])
+    #expect(await fake.log == ["push abc feat/issue-4", "push abc feat/issue-4 replacing"])
 
     await fake.set(push: .remoteHasOtherCommits("feat/issue-4"))
     #expect(await !model.submit())
     #expect(model.failure?.contains("Nothing was pushed") == true)
+}
+
+@MainActor
+@Test func branchesOthersWorkOnAreNeverPushedTo() async {
+    let fake = FakePublishing()
+    await fake.set(branch: "main")
+    let model = makeModel(fake)
+    await model.load()
+    #expect(model.isOnSharedBranch && !model.canSubmit)
+    // Choosing another target does not make it acceptable to push to the default branch.
+    await model.setTarget("release")
+    #expect(model.isOnSharedBranch && !model.canSubmit)
+    await fake.set(branch: "release")
+    await model.load()
+    #expect(model.isOnSharedBranch)
+    #expect(await model.submit() == nil)
+    #expect(await !fake.log.contains { $0.hasPrefix("push") })
+}
+
+@MainActor
+@Test func commitsOnAnotherBranchAreNotPushedToThePullRequest() async {
+    let fake = FakePublishing()
+    await fake.set(branch: "experiment")
+    let record = SessionRecord(
+        itemID: item, kind: .pullRequest, profile: .devinCLI,
+        worktree: SavedWorktree(itemID: item, path: "/tmp/w", branch: "fix", createdAt: Date()), startedAt: Date()
+    )
+    let model = PushModel(record: record, branch: "fix", repository: web, language: .en, git: fake)
+    await model.load()
+    #expect(!model.canSubmit)
+    #expect(model.failure?.contains("The worktree is on experiment") == true)
 }

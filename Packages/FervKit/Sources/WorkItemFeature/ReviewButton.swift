@@ -38,8 +38,9 @@ struct ReviewSheet: View {
     @Environment(\.dismiss) private var dismiss
     let item: WorkItemDetail
     let verdict: WorkItemReviewVerdict
-    @State private var comment = ""
 
+    /// Kept in the model, because opening another item, for example from a notification, removes this sheet.
+    private var comment: String { model.reviewDrafts[item.id] ?? "" }
     private var approves: Bool { verdict == .approved }
     private var isEmpty: Bool { comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
@@ -51,7 +52,7 @@ struct ReviewSheet: View {
             message: item.title
         ) {
             PromptEditor(
-                text: $comment,
+                text: Binding(get: { comment }, set: { model.reviewDrafts[item.id] = $0 }),
                 placeholder: model.translate(approves ? "Comment (optional)" : "Describe what should change (required)"),
                 minHeight: 110, mono: false
             )
@@ -62,11 +63,15 @@ struct ReviewSheet: View {
         } actions: {
             Button(model.translate("Cancel")) { dismiss() }
                 .buttonStyle(SecondaryButtonStyle())
-                .keyboardShortcut(.cancelAction)
+                .keyboardShortcut(isEmpty ? .cancelAction : nil)
+                .disabled(model.changing.contains(item.id))
             Button(model.translate(approves ? "Approve" : "Request changes")) {
                 Task {
                     let text = comment.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if await model.submitReview(approves ? .approve(comment: text) : .requestChanges(comment: text), on: item) { dismiss() }
+                    if await model.submitReview(approves ? .approve(comment: text) : .requestChanges(comment: text), on: item) {
+                        model.reviewDrafts[item.id] = nil
+                        dismiss()
+                    }
                 }
             }
             .buttonStyle(PrimaryButtonStyle())

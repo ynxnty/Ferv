@@ -538,7 +538,7 @@ private func makeDetail(number: Int, repository: String = "acme/web", title: Str
     let running = Task { await model.sync(repository: web, trigger: .periodic) }
     await fake.waitUntilFetchStarted()
 
-    let shown = Task { await model.showChanged(created.id, in: web) }
+    let shown = Task { await model.showCreated(created.id, in: web) }
     await fake.releaseBlockedFetch()
     await running.value
     await shown.value
@@ -653,17 +653,18 @@ private func makeDetail(number: Int, repository: String = "acme/web", title: Str
     #expect(await fake.changes == ["pull Fix | fix > main"])
 }
 
-private func makePull() -> WorkItemDetail {
+private func makePull(head: String = "abc", checks: [WorkItemCheck] = []) -> WorkItemDetail {
     WorkItemDetail(
         id: WorkItemID(repository: "acme/web", number: 7), kind: .pullRequest, title: "Fix", state: .open, author: "bob",
         createdAt: Date(timeIntervalSince1970: 0), updatedAt: Date(timeIntervalSince1970: 0),
-        headSHA: "abc"
+        headSHA: head, checks: checks
     )
 }
 
 @MainActor
 @Test func theMergeMethodChosenLastIsOfferedFirst() async {
     let fake = FakeGitHub()
+    await fake.setDetailResult(.success(makePull()))
     let model = WorkItemModel(github: fake, cache: InMemoryWorkItemCache())
     let first = model.closing(makePull(), by: .merge, localWork: LocalWork())
     #expect(!first.canSubmit)
@@ -687,6 +688,7 @@ private func makePull() -> WorkItemDetail {
 @Test func aBlockedPullRequestCannotBeMerged() async {
     let fake = FakeGitHub()
     await fake.set(options: MergeOptions(methods: [.merge], blocker: .reviewRequired))
+    await fake.setDetailResult(.success(makePull()))
     let closing = WorkItemModel(github: fake, cache: InMemoryWorkItemCache()).closing(makePull(), by: .merge, localWork: LocalWork())
     await closing.load()
     #expect(!closing.canSubmit)
@@ -696,7 +698,7 @@ private func makePull() -> WorkItemDetail {
 
 @MainActor
 @Test func aRefusedMergeIsReportedAsNotDone() async {
-    let fake = FakeGitHub()
+    let fake = FakeGitHub(detailResult: .success(makePull()))
     let model = WorkItemModel(github: fake, cache: InMemoryWorkItemCache())
     let closing = model.closing(makePull(), by: .merge, localWork: LocalWork())
     await closing.load()
@@ -721,4 +723,71 @@ private func makePull() -> WorkItemDetail {
     #expect(await closing.submit())
     await model.reopen(makePull().id)
     #expect(await fake.changes == ["close", "reopen"])
+}
+
+@MainActor
+@Test func theMergeConfirmationShowsTheCurrentState() async {
+    let current = makePull(head: "new", checks: [WorkItemCheck(name: "test", status: .failed)])
+    let fake = FakeGitHub(detailResult: .success(current))
+    let closing = WorkItemModel(github: fake, cache: InMemoryWorkItemCache()).closing(makePull(), by: .merge, localWork: LocalWork())
+    await closing.load()
+    #expect(closing.item.ciStatus == .failed)
+    #expect(closing.hasNewCommits)
+    #expect(await closing.submit())
+    #expect(await fake.changes == ["merge new"])
+}
+
+@MainActor
+@Test func theSessionOfAnIssueEndsOnlyWhenItsWorkIsDone() {
+    let model = WorkItemModel(github: FakeGitHub(), cache: InMemoryWorkItemCache())
+    let work = LocalWork(liveSession: .running, sessionItem: WorkItemID(repository: "acme/web", number: 4))
+    #expect(model.closing(makePull(), by: .merge, localWork: work).endsSession)
+    let closing = model.closing(makePull(), by: .close, localWork: work)
+    #expect(!closing.endsSession)
+    closing.removesWorktree = true
+    #expect(closing.endsSession)
+}
+
+@MainActor
+@Test func aListFetchedBeforeAChangeIsNotShown() async {
+    let id = WorkItemID(repository: "acme/web", number: 1)
+    let web = Repository(fullName: "acme/web", localPath: "/tmp/web")
+    let fake = FakeGitHub(itemsResult: .success([makeSummary(number: 1, title: "Before")]), detailResult: .success(makeDetail(number: 1)))
+    let model = WorkItemModel(github: fake, cache: InMemoryWorkItemCache())
+    model.setActiveRepository(web)
+    await fake.blockNextFetchCall()
+    let running = Task { await model.sync(repository: web, trigger: .periodic) }
+    await fake.waitUntilFetchStarted()
+
+    await model.reopen(id)
+    await fake.releaseBlockedFetch()
+    await running.value
+    #expect(await fake.itemCalls.count == 2)
+}
+
+@MainActor
+@Test func refreshingAChangedItemDoesNotNavigate() async {
+    let web = Repository(fullName: "acme/web", localPath: "/tmp/web")
+    let api = Repository(fullName: "acme/api", localPath: "/tmp/api")
+    let model = WorkItemModel(
+        github: FakeGitHub(detailResult: .success(makeDetail(number: 4))), cache: InMemoryWorkItemCache()
+    )
+    model.setActiveRepository(web)
+    await model.openItem(WorkItemID(repository: "acme/web", number: 4))
+    model.setActiveRepository(api)
+    await model.refresh(WorkItemID(repository: "acme/web", number: 4))
+    #expect(model.activeRepository == api)
+    #expect(model.selectedItemID == nil)
+}
+
+@MainActor
+@Test func theOpenItemIsRefreshedPeriodically() async {
+    let web = Repository(fullName: "acme/web", localPath: "/tmp/web")
+    let fake = FakeGitHub(detailResult: .success(makeDetail(number: 4)))
+    let model = WorkItemModel(github: fake, cache: InMemoryWorkItemCache())
+    model.setActiveRepository(web)
+    await model.openItem(WorkItemID(repository: "acme/web", number: 4))
+    await fake.setDetailResult(.success(makeDetail(number: 4, title: "Changed on GitHub")))
+    await model.sync(repository: web, trigger: .periodic)
+    #expect(model.detail?.title == "Changed on GitHub")
 }
