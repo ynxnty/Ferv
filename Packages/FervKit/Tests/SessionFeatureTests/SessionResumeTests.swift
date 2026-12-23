@@ -155,4 +155,12 @@ private func makeFixture() throws -> (RunFixture, Repository, URL) {
     fixture.model.updateItemStates([item: .closed])
     try await Task.sleep(for: .milliseconds(20))
     #expect(resumed.isLive && !resumed.endsWhenIdle)
+
+    // The user is told that this one is theirs to end. That ends with the Session, or when the item is reopened.
+    #expect(!first.continuesOnClosedItem)
+    #expect(resumed.continuesOnClosedItem)
+    fixture.model.updateItemStates([item: .open])
+    #expect(!resumed.continuesOnClosedItem)
+    fixture.model.updateItemStates([item: .closed])
+    #expect(!resumed.continuesOnClosedItem && resumed.endsWhenIdle)
 }

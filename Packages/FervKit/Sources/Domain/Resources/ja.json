@@ -410,5 +410,7 @@
  "The worktree is on {{branch}}. Move the commits to their own branch first.": "worktree が {{branch}} をチェックアウトしています。先に、コミットを専用のブランチに移してください。",
  "The session of #{{id}} is still working. It will be ended.": "#{{id}} のセッションが作業中です。続行すると終了します。",
  "The session of #{{id}} will be ended.": "#{{id}} のセッションは終了します。",
- "New commits were pushed since you opened this pull request. Check them before merging.": "このプルリクエストを開いた後に、新しいコミットが push されました。マージする前に確認してください。"
+ "New commits were pushed since you opened this pull request. Check them before merging.": "このプルリクエストを開いた後に、新しいコミットが push されました。マージする前に確認してください。",
+ "This session does not end on its own. End it when you are done.": "このセッションは自動では終了しません。使い終わったら終了してください。",
+ "Open session": "セッションを開く"
 }

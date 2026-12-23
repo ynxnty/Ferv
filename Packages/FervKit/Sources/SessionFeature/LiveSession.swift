@@ -93,6 +93,9 @@ public final class LiveSession: Identifiable {
         itemState = new
     }
 
+    /// Whether the item is closed but the Session goes on until the user ends it, because the user resumed it on purpose.
+    public var continuesOnClosedItem: Bool { isLive && !itemState.isOpen && !endsWhenIdle }
+
     /// Whether the item was closed and ending the CLI now would not interrupt work.
     var isDueToEnd: Bool { endsWhenIdle && isLive && !isBusy && !isEnding }
 

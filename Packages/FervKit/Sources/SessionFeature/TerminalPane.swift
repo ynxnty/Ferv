@@ -11,7 +11,7 @@ struct TerminalPane: View {
     var body: some View {
         VStack(spacing: 0) {
             statusBar
-            if session.endsWhenIdle, session.isLive { closedBar }
+            if session.isLive, session.endsWhenIdle || session.continuesOnClosedItem { closedBar }
             TerminalScreenView(screen: session.screen)
                 .id(session.id)
                 .padding(8)
@@ -44,11 +44,8 @@ struct TerminalPane: View {
             .lineLimit(1)
             .fixedSize()
             .foregroundStyle(Term.text)
-            if session.isLive {
-                Button(model.translate("End session")) { Task { await session.end() } }
-                    .buttonStyle(TerminalButtonStyle())
-                    .disabled(session.isEnding)
-            }
+            // The bar below has the button when it asks the user to end the Session.
+            if session.isLive, !session.continuesOnClosedItem { endButton }
         }
         .font(.mono(11))
         .padding(.horizontal, 14).padding(.vertical, 8)
@@ -56,21 +53,30 @@ struct TerminalPane: View {
         .overlay(alignment: .bottom) { Rectangle().fill(Term.border).frame(height: 1) }
     }
 
+    private var endButton: some View {
+        Button(model.translate("End session")) { Task { await session.end() } }
+            .buttonStyle(TerminalButtonStyle())
+            .disabled(session.isEnding)
+    }
+
     private var closedBar: some View {
         HStack(spacing: 8) {
             Text(model.translate(session.itemState.closedTitle(for: session.kind))).fontWeight(.semibold).foregroundStyle(Term.bright)
-            Text(model.translate(
-                session.status == .running || !session.isBusy
-                    ? "The session ends when the agent has finished."
-                    : "Respond to the agent, or end the session."
-            ))
-            .foregroundStyle(Term.text)
+            Text(model.translate(closedHint)).foregroundStyle(Term.text)
             Spacer()
+            if session.continuesOnClosedItem { endButton }
         }
         .font(.mono(11))
         .padding(.horizontal, 14).padding(.vertical, 8)
         .background(Term.bar)
         .overlay(alignment: .bottom) { Rectangle().fill(Term.border).frame(height: 1) }
+    }
+
+    private var closedHint: String {
+        if session.continuesOnClosedItem { return "This session does not end on its own. End it when you are done." }
+        return session.status == .running || !session.isBusy
+            ? "The session ends when the agent has finished."
+            : "Respond to the agent, or end the session."
     }
 
     private var approvalBar: some View {
