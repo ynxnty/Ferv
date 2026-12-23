@@ -145,7 +145,9 @@ struct MetadataSidebar: View {
             slots.metadata(item)
             block(first: true) {
                 SectionLabel(text: model.translate("Assignees"), size: 11)
-                if item.assignees.isEmpty { empty("Unassigned") }
+                let agent = slots.assignedAgent(item.id)
+                if let agent { agent }
+                if item.assignees.isEmpty, agent == nil { empty("Unassigned") }
                 ForEach(item.assignees, id: \.self) { person in
                     HStack(spacing: 8) {
                         Avatar(initials: person.initials)

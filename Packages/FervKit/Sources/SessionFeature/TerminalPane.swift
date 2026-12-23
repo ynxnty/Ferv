@@ -53,7 +53,7 @@ struct TerminalPane: View {
     private var approvalBar: some View {
         HStack {
             Text(model.translate(
-                session.canApprove
+                session.canApprove || !session.canDeny
                     ? "Command awaiting confirmation"
                     : "The selection in the terminal may have moved. Approve there."
             ))
@@ -64,6 +64,7 @@ struct TerminalPane: View {
                 .disabled(!session.canApprove)
             Button(model.translate("Deny")) { session.answer(.deny) }
                 .buttonStyle(TerminalButtonStyle())
+                .disabled(!session.canDeny)
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
         .background(Term.delBg)

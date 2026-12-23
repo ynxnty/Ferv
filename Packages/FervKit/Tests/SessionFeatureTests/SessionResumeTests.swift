@@ -108,3 +108,26 @@ private func makeFixture() throws -> (RunFixture, Repository, URL) {
     #expect(fixture.model.status(of: item) == nil)
     #expect(fixture.records.records.isEmpty)
 }
+
+@MainActor
+@Test func theConversationIsFoundWithoutStateSignals() async throws {
+    let fixture = RunFixture()
+    let (session, _) = try await fixture.run()
+    fixture.agent.stored = [conversation("mine", at: 50)]
+    await eventually { fixture.records.records.first?.conversationID == "mine" }
+    #expect(session.status == .unknown)
+}
+
+@MainActor
+@Test func quittingRemembersTheConversationThatIsOnScreen() async throws {
+    let fixture = RunFixture()
+    _ = try await fixture.run()
+    fixture.agent.stored = [conversation("first", at: 50)]
+    await eventually { fixture.records.records.first?.conversationID == "first" }
+
+    // The user starts another conversation in the terminal and quits right away.
+    fixture.agent.stored = [conversation("first", at: 50), conversation("second", at: 60)]
+    await fixture.model.endAll()
+
+    #expect(fixture.records.records.first?.conversationID == "second")
+}

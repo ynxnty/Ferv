@@ -106,11 +106,15 @@ struct FervRootView: View {
         guard let repository = repositories.repository(named: id.repository) else { return }
         repositories.select(repository)
         workItems.detailTab = .session
+        sessions.showSession(true, for: id)
         Task { await workItems.reveal(id, in: repository) }
     }
 
     private var slots: WorkItemSlots {
         var slots = WorkItemSlots()
+        slots.assignedAgent = { id in
+            sessions.records[id].map { record in AnyView(AssignedAgentView(record: record) { open(id) }) }
+        }
         slots.status = { AnyView(SessionStatusLabel(item: $0)) }
         slots.metadata = { item in
             guard let repository = repositories.repository(named: item.id.repository) else { return AnyView(EmptyView()) }

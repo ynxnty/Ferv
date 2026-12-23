@@ -82,10 +82,12 @@ private struct Fixture {
     fixture.model.setBranch("fix/crash", for: item)
     #expect(fixture.draft?.prompt.contains("`fix/crash`") == true)
 
-    fixture.model.setPrompt("On `fix/crash`: fix the crash", for: item)
-    fixture.model.setBranch("", for: item)
-    fixture.model.setBranch("f", for: item)
-    #expect(fixture.draft?.prompt == "On `f`: fix the crash")
+    // Typing passes through names that the user's own text mentions as well.
+    fixture.model.setPrompt("On `fix/crash`, rebase onto `main`", for: item)
+    for name in ["", "main", "main-fix"] { fixture.model.setBranch(name, for: item) }
+    #expect(fixture.draft?.prompt == "On `fix/crash`, rebase onto `main`")
+    fixture.model.finishBranch(for: item)
+    #expect(fixture.draft?.prompt == "On `main-fix`, rebase onto `main`")
 }
 
 @MainActor

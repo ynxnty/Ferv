@@ -20,8 +20,8 @@ final class TerminalScreen {
     init() {
         view = TerminalView(frame: CGRect(x: 0, y: 0, width: 900, height: 560))
         view.terminalDelegate = delegate
-        // The agent's state signals are read separately. Without a handler, each one is logged as unknown.
-        view.getTerminal().registerOscHandler(code: 7501) { _ in }
+        // Agents send commands that the emulator does not know, such as state signals. Do not log each of them.
+        view.getTerminal().silentLog = true
         view.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
         view.nativeBackgroundColor = NSColor(srgbRed: 0x09 / 255, green: 0x09 / 255, blue: 0x0B / 255, alpha: 1)
         view.nativeForegroundColor = NSColor(srgbRed: 0xD4 / 255, green: 0xD4 / 255, blue: 0xD8 / 255, alpha: 1)
