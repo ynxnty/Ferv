@@ -68,9 +68,9 @@ struct FervRootView: View {
                 .environment(model)
                 .preferredColorScheme(model.colorScheme)
         }
-        .onAppear { repositories.language = model.settings.language }
-        .onChange(of: model.settings.language) { _, language in
+        .onChange(of: model.settings.language, initial: true) { _, language in
             repositories.language = language
         }
+        .task { await repositories.refreshOpenCounts() }
     }
 }

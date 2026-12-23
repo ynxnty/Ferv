@@ -56,8 +56,16 @@ public final class RepositoryModel {
         persist()
     }
 
+    public func isSelected(_ repository: Repository) -> Bool {
+        selectedRepositoryID == repository.id
+    }
+
     public func openCount(for repository: Repository) -> Int {
         openCounts[repository.id] ?? 0
+    }
+
+    public func translate(_ text: String, _ vars: [String: CustomStringConvertible] = [:]) -> String {
+        I18n.translate(language, text, vars)
     }
 
     public func clearRegistrationError() {
@@ -107,31 +115,41 @@ public final class RepositoryModel {
         }
         selectedRepositoryID = repository.id
         persist()
+        if let count = await github.openItemCount(repository.fullName) {
+            openCounts[repository.id] = count
+        }
         return true
+    }
+
+    public func refreshOpenCounts() async {
+        for repository in repositories {
+            if let count = await github.openItemCount(repository.fullName) {
+                openCounts[repository.id] = count
+            }
+        }
     }
 
     public var registrationErrorMessage: String? {
         guard let registrationError else { return nil }
         switch registrationError {
         case .invalidRepository:
-            return I18n.translate(language, "Enter a GitHub repository URL or owner/name.")
+            return translate("Enter a GitHub repository URL or owner/name.")
         case .invalidLocalPath:
-            return I18n.translate(language, "Enter a local path.")
+            return translate("Enter a local path.")
         case .notGitRepository:
-            return I18n.translate(language, "The local path is not a Git repository.")
+            return translate("The local path is not a Git repository.")
         case .remoteMismatch(let expected, let found):
             if found.isEmpty {
-                return I18n.translate(language, "No remote matches {{expected}}.", ["expected": expected])
+                return translate("No remote matches {{expected}}.", ["expected": expected])
             }
-            return I18n.translate(
-                language,
+            return translate(
                 "The remote does not match {{expected}}. Found: {{found}}",
                 ["expected": expected, "found": found.joined(separator: ", ")]
             )
         case .githubRepositoryNotFound(let name):
-            return I18n.translate(language, "GitHub repository {{name}} was not found.", ["name": name])
+            return translate("GitHub repository {{name}} was not found.", ["name": name])
         case .githubUnavailable:
-            return I18n.translate(language, "Could not check GitHub. Check your GitHub connection in Settings.")
+            return translate("Could not check GitHub. Check your GitHub connection in Settings.")
         }
     }
 

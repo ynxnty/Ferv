@@ -76,6 +76,13 @@ public struct GitHubClient: GitHub {
         }
         return .unavailable
     }
+
+    public func openItemCount(_ fullName: String) async -> Int? {
+        guard let path = await locateExecutable() else { return nil }
+        let output = await ProcessRunner.run(path, ["api", "repos/\(fullName)", "--jq", ".open_issues_count"])
+        guard output.exitCode == 0 else { return nil }
+        return Int(output.standardOutput.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
 }
 
 /// Obtains an API token from `gh auth token`.

@@ -22,8 +22,8 @@ public struct RegisterRepositorySheet: View {
                     .frame(width: 32, height: 32)
                     .card(fill: Palette.subtle)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(t("Register Repository")).font(.ui(14, .semibold)).foregroundStyle(Palette.text)
-                    Text(t("Connect a repository and its local path for worktrees."))
+                    Text(model.translate("Register Repository")).font(.ui(14, .semibold)).foregroundStyle(Palette.text)
+                    Text(model.translate("Connect a repository and its local path for worktrees."))
                         .font(.ui(12)).foregroundStyle(Palette.textMuted)
                 }
                 Spacer()
@@ -31,7 +31,7 @@ public struct RegisterRepositorySheet: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                Text(t("Repository URL or slug"))
+                Text(model.translate("Repository URL or slug"))
                     .font(.ui(12, .medium)).foregroundStyle(Palette.textSecondary)
                 TextField("acme-corp/mobile-app", text: $slug)
                     .fieldStyle(height: 34)
@@ -39,13 +39,13 @@ public struct RegisterRepositorySheet: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                Label(t("Local Path"), systemImage: "folder")
+                Label(model.translate("Local Path"), systemImage: "folder")
                     .font(.ui(12, .medium)).foregroundStyle(Palette.textSecondary)
                 HStack(spacing: 8) {
                     TextField("~/dev/mobile-app", text: $localPath)
                         .fieldStyle(mono: true, height: 34)
                         .onChange(of: localPath) { _, _ in model.clearRegistrationError() }
-                    Button(t("Choose…")) { chooseFolder() }
+                    Button(model.translate("Choose…")) { chooseFolder() }
                         .buttonStyle(SecondaryButtonStyle())
                 }
             }
@@ -60,13 +60,13 @@ public struct RegisterRepositorySheet: View {
 
             HStack {
                 Spacer()
-                Button(t("Cancel")) { dismiss() }
+                Button(model.translate("Cancel")) { dismiss() }
                     .buttonStyle(SecondaryButtonStyle())
                     .keyboardShortcut(.cancelAction)
                 Button {
                     submit()
                 } label: {
-                    Text(isSubmitting ? t("Registering…") : t("Register"))
+                    Text(isSubmitting ? model.translate("Registering…") : model.translate("Register"))
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 .keyboardShortcut(.defaultAction)
@@ -100,9 +100,5 @@ public struct RegisterRepositorySheet: View {
         if panel.runModal() == .OK, let url = panel.url {
             localPath = (url.path as NSString).abbreviatingWithTildeInPath
         }
-    }
-
-    private func t(_ text: String) -> String {
-        I18n.translate(model.language, text)
     }
 }

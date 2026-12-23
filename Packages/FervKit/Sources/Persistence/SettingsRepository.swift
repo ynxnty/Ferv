@@ -3,23 +3,17 @@ import Foundation
 
 /// Persists settings as JSON in `UserDefaults`.
 public struct UserDefaultsSettingsRepository: SettingsRepository {
-    private let defaults: UserDefaults
-    private let key: String
+    private let storage: UserDefaultsJSONStore<Settings>
 
     public init(defaults: UserDefaults = .standard, key: String = "ferv.settings") {
-        self.defaults = defaults
-        self.key = key
+        self.storage = UserDefaultsJSONStore(defaults: defaults, key: key)
     }
 
     public func load() -> Settings {
-        guard let data = defaults.data(forKey: key),
-              let settings = try? JSONDecoder().decode(Settings.self, from: data)
-        else { return Settings() }
-        return settings
+        storage.load(fallback: Settings())
     }
 
     public func save(_ settings: Settings) {
-        guard let data = try? JSONEncoder().encode(settings) else { return }
-        defaults.set(data, forKey: key)
+        storage.save(settings)
     }
 }

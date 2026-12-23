@@ -220,6 +220,29 @@ private func writeExecutable(_ script: String, to url: URL) throws {
     #expect(await client.lookupRepository("acme/web") == .unavailable)
 }
 
+@Test func readsTheOpenItemCountForARepository() async throws {
+    let root = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let bin = root.appendingPathComponent("bin")
+    let gh = bin.appendingPathComponent("gh")
+    try writeExecutable("""
+    #!/bin/sh
+    if [ "$1" = "api" ] && [ "$2" = "repos/acme/web" ]; then
+        echo "7"
+        exit 0
+    fi
+    exit 1
+    """, to: gh)
+
+    let client = GitHubClient(
+        environment: ["PATH": bin.path],
+        homeDirectory: root.appendingPathComponent("home"),
+        homebrewDirectories: []
+    )
+
+    #expect(await client.openItemCount("acme/web") == 7)
+}
+
 @Test func tokenProviderCanBeSwappedWithoutChangingTheClient() async throws {
     let root = try makeTempDirectory()
     defer { try? FileManager.default.removeItem(at: root) }
