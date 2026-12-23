@@ -88,6 +88,7 @@ private actor FakeGitHub: GitHub {
     func locateExecutable() async -> String? { "/opt/homebrew/bin/gh" }
     func connection() async -> GitHubConnectionState { state }
     func token() async -> GitHubToken? { currentToken }
+    func lookupRepository(_ fullName: String) async -> GitHubRepositoryLookup { .notFound }
 }
 
 @MainActor

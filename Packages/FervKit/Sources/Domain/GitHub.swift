@@ -7,6 +7,13 @@ public enum GitHubConnectionState: Equatable, Sendable {
     case connected(username: String)
 }
 
+/// The result of looking up a repository on GitHub.
+public enum GitHubRepositoryLookup: Equatable, Sendable {
+    case found(fullName: String)
+    case notFound
+    case unavailable
+}
+
 /// A GitHub API token that stays redacted when converted to text.
 public struct GitHubToken: Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
     private let value: String
@@ -35,4 +42,6 @@ public protocol GitHub: Sendable {
     func connection() async -> GitHubConnectionState
     /// Obtains an API token without writing it to files or logs.
     func token() async -> GitHubToken?
+    /// Confirms that a repository exists and returns its canonical `owner/name`.
+    func lookupRepository(_ fullName: String) async -> GitHubRepositoryLookup
 }
