@@ -18,7 +18,7 @@ public struct PushSheet: View {
             HStack(spacing: 10) {
                 Text(model.translate("Push to #{{id}}", ["id": model.record.itemID.number]))
                     .font(.ui(14, .semibold)).foregroundStyle(Palette.text)
-                Label(model.unpushed?.changes.branch ?? model.record.worktree.branch, systemImage: "arrow.triangle.branch")
+                Label(model.branch, systemImage: "arrow.triangle.branch")
                     .font(.mono(11)).foregroundStyle(Palette.textSecondary)
                 Spacer()
             }
@@ -158,6 +158,11 @@ public struct PullRequestSheet: View {
                     }
                     field("Title") { TextField("", text: $model.title).fieldStyle() }
                     field("Description") { PromptEditor(text: $model.body, minHeight: 180, mono: false) }
+                }
+                if model.isOnSharedBranch, let branch = model.changes?.branch {
+                    note("exclamationmark.triangle", model.translate(
+                        "The worktree is on {{branch}}. Move the commits to their own branch first.", ["branch": branch]
+                    ), Palette.danger)
                 }
                 if let files = model.changes?.uncommittedFiles, !files.isEmpty {
                     ListNote(title: model.translate(

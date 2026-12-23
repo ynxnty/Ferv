@@ -1,14 +1,17 @@
 /// What a branch adds to the branch it will be merged into.
 public struct BranchChanges: Equatable, Sendable {
     public let branch: String
+    /// The commit that was compared. Pushing it publishes exactly these changes.
+    public let head: String
     /// Newest first.
     public let commits: [WorkItemCommit]
     public let files: [WorkItemFileDiff]
     /// Changed and untracked files that no commit contains.
     public let uncommittedFiles: [String]
 
-    public init(branch: String, commits: [WorkItemCommit], files: [WorkItemFileDiff], uncommittedFiles: [String] = []) {
+    public init(branch: String, head: String, commits: [WorkItemCommit], files: [WorkItemFileDiff], uncommittedFiles: [String] = []) {
         self.branch = branch
+        self.head = head
         self.commits = commits
         self.files = files
         self.uncommittedFiles = uncommittedFiles
@@ -33,11 +36,11 @@ public protocol GitPublishing: Sendable {
     func changes(inWorktree path: String, against base: String, in repository: Repository) async throws -> BranchChanges
     /// Compares the checked out branch with the same branch on GitHub.
     func unpushedChanges(inWorktree path: String, in repository: Repository) async throws -> UnpushedChanges
-    /// Pushes the checked out branch under its own name.
+    /// Pushes a commit to a branch on GitHub. Later commits in the worktree are not published.
     ///
     /// With `replacingHistory`, commits that were rewritten in this worktree are replaced.
     /// Commits by others that the worktree never included are kept in any case, and the push fails.
-    func push(worktree path: String, branch: String, replacingHistory: Bool, in repository: Repository) async throws
+    func push(worktree path: String, commit: String, to branch: String, replacingHistory: Bool, in repository: Repository) async throws
 }
 
 public struct RepositoryBranches: Equatable, Sendable {

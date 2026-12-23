@@ -40,23 +40,23 @@ public struct ClosingDialog: View {
 
     private var merges: Bool { model.action == .merge }
     private var interrupts: Bool {
-        model.localWork.liveSession.map { $0 != .completed && $0 != .ready } ?? false
+        model.endsSession && model.localWork.liveSession.map { $0 != .completed && $0 != .ready } ?? false
     }
 
     public var body: some View {
         DialogLayout(
             icon: interrupts ? "exclamationmark.triangle" : (merges ? "arrow.triangle.merge" : "checkmark"),
-            tone: interrupts ? .danger : (model.localWork.hasDraft || model.localWork.liveSession != nil ? .warning : .neutral),
+            tone: interrupts ? .danger : (model.localWork.hasDraft || model.endsSession ? .warning : .neutral),
             title: model.translate(merges ? "Merge #{{id}}?" : "Close #{{id}}?", ["id": model.item.id.number]),
             message: model.item.title
         ) {
             VStack(alignment: .leading, spacing: 12) {
                 if merges { mergeDetails }
                 Text(model.translate(consequence)).foregroundStyle(Palette.textSecondary)
-                if let status = model.localWork.liveSession {
+                if model.endsSession, let owner = model.localWork.sessionItem {
                     note(model.translate(
-                        interrupts || status == .unknown
-                            ? "A session is still working. It will be ended." : "The session will be ended."
+                        interrupts ? "The session of #{{id}} is still working. It will be ended." : "The session of #{{id}} will be ended.",
+                        ["id": owner.number]
                     ), interrupts ? Palette.danger : Palette.warningText)
                 }
                 if model.localWork.hasDraft { note(model.translate("The unsent draft will be discarded."), Palette.warningText) }
@@ -80,6 +80,7 @@ public struct ClosingDialog: View {
             Button(model.translate("Cancel")) { dismiss() }
                 .buttonStyle(SecondaryButtonStyle())
                 .keyboardShortcut(.cancelAction)
+                .disabled(model.isSubmitting)
             Button {
                 Task {
                     guard await model.submit() else { return }
@@ -130,6 +131,9 @@ public struct ClosingDialog: View {
             }
         } else if model.failure == nil {
             ProgressView().controlSize(.small)
+        }
+        if model.hasNewCommits {
+            note(model.translate("New commits were pushed since you opened this pull request. Check them before merging."), Palette.warningText)
         }
         if model.item.ciStatus == .failed {
             note(model.translate("CI is failing: {{checks}}", ["checks": failedChecks]), Palette.warningText)

@@ -42,7 +42,11 @@ public final class SessionModel {
     private let agent: any AgentRunner
     private let draftStore: any SessionDraftStore
     private let recordStore: any SessionRecordStore
+    /// Set by the app. Without it, Sessions work the same but nothing is announced.
+    public weak var notifier: (any SessionNotifying)?
     private var isQuitting = false
+    /// Items that were merged or closed while their CLI was about to start.
+    private var abandonedLaunches: Set<WorkItemID> = []
     private var conversationLookups: [LiveSession.ID: @MainActor () async -> Void] = [:]
     private let conversationPollInterval: Duration
 
@@ -289,7 +293,7 @@ public final class SessionModel {
     private func launch(
         _ record: SessionRecord, start: AgentLaunch.Start, executable: String, knownConversations: Set<String>?
     ) throws {
-        guard !isQuitting else { throw CancellationError() }
+        guard !isQuitting, !abandonedLaunches.contains(record.itemID) else { throw CancellationError() }
         let process = try agent.start(AgentLaunch(
             profile: record.profile, executablePath: executable, start: start, directory: record.worktree.path,
             size: TerminalSize(columns: 110, rows: 40)
@@ -298,6 +302,10 @@ public final class SessionModel {
         sessions[record.itemID] = session
         records[record.itemID] = record
         saveRecords()
+        notifier?.requestPermission()
+        session.observeStatus { [weak self, weak session] status in
+            if let self, let session { self.announce(status, of: session) }
+        }
         let find: @MainActor @Sendable () async -> Void = { [weak self, weak session] in
             guard let self, let session else { return }
             await self.findConversation(of: session, executable: executable, known: knownConversations)
@@ -315,6 +323,23 @@ public final class SessionModel {
                 try? await Task.sleep(for: self.conversationPollInterval)
             }
         }
+    }
+
+    /// Called once per change of the status, so a request that is still open is not announced again.
+    private func announce(_ status: SessionStatus, of session: LiveSession) {
+        guard let notifier, sessions[session.itemID]?.id == session.id else { return }
+        let text: String
+        switch status {
+        case .waitingForApproval: text = translate("The agent is waiting for your approval.")
+        case .waitingForAnswer: text = translate("The agent has a question.")
+        case .completed: text = translate("The agent has finished.")
+        case .unknown, .running, .ready, .stopped: return notifier.withdraw(session.itemID)
+        }
+        // An earlier notification no longer describes the Session, whether or not a new one follows.
+        guard !notifier.isAppActive else { return notifier.withdraw(session.itemID) }
+        notifier.notify(
+            session.itemID, title: "\(session.itemID.repository) #\(session.itemID.number)", body: "\(text) (\(session.worktree.branch))"
+        )
     }
 
     /// The CLI does not announce its conversation ID, so it is looked up in its list of stored conversations.
@@ -399,19 +424,31 @@ public final class SessionModel {
 
     /// What merging or closing an item affects on this Mac.
     public func localWork(for item: WorkItemDetail, in repository: Repository) -> LocalWork {
-        LocalWork(
-            hasDraft: drafts[item.id] != nil,
-            liveSession: sessions[item.id].flatMap { $0.isLive ? $0.status : nil },
-            worktree: records[item.id].flatMap { record in worktrees.worktrees.first { $0.path == record.worktree.path } }
-                ?? reusableWorktrees(for: item.id, sourceBranch: item.sourceBranch, in: repository).first
+        // The branch name of a fork says nothing about branches of this repository.
+        let sourceBranch = item.isFromFork ? nil : item.sourceBranch
+        let worktree = records[item.id].flatMap { record in worktrees.worktrees.first { $0.path == record.worktree.path } }
+            ?? reusableWorktrees(for: item.id, sourceBranch: sourceBranch, in: repository).first
+        let session = sessions[item.id].flatMap { $0.isLive ? $0 : nil }
+            ?? liveSessions.first { $0.worktree.path == worktree?.path }
+        // A Session that is just being launched counts as working.
+        let status = launching.contains(item.id) ? .unknown : session?.status
+        return LocalWork(
+            hasDraft: drafts[item.id] != nil && !launching.contains(item.id),
+            liveSession: status,
+            sessionItem: launching.contains(item.id) ? item.id : session?.itemID,
+            worktree: worktree
         )
     }
 
     /// Ends the work on an item that was merged or closed.
     /// Removing the worktree asks for confirmation if unsaved work would be lost.
-    public func finish(_ id: WorkItemID, removing worktree: SavedWorktree?, in repository: Repository) async {
+    /// - Parameter sessionItem: The item whose Session to end, as the user was told.
+    public func finish(_ id: WorkItemID, endingSessionOf sessionItem: WorkItemID?, removing worktree: SavedWorktree?, in repository: Repository) async {
+        abandonedLaunches.insert(id)
+        while launching.contains(id) { try? await Task.sleep(for: .milliseconds(50)) }
+        abandonedLaunches.remove(id)
         discardDraft(id)
-        await sessions[id]?.end()
+        if let sessionItem { await sessions[sessionItem]?.end() }
         if let worktree { await worktrees.requestRemoval(of: worktree, in: repository) }
     }
 

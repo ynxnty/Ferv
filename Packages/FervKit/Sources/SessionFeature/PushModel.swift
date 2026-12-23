@@ -12,12 +12,15 @@ public final class PushModel: Identifiable {
     public private(set) var failure: String?
 
     public let record: SessionRecord
+    /// The branch of the pull request.
+    public let branch: String
     public let repository: Repository
     private let language: Language
     private let git: any GitPublishing
 
-    public init(record: SessionRecord, repository: Repository, language: Language, git: any GitPublishing) {
+    public init(record: SessionRecord, branch: String, repository: Repository, language: Language, git: any GitPublishing) {
         self.record = record
+        self.branch = branch
         self.repository = repository
         self.language = language
         self.git = git
@@ -36,7 +39,17 @@ public final class PushModel: Identifiable {
         isLoading = true
         failure = nil
         do {
-            unpushed = try await git.unpushedChanges(inWorktree: record.worktree.path, in: repository)
+            unpushed = nil
+            let loaded = try await git.unpushedChanges(inWorktree: record.worktree.path, in: repository)
+            // The agent can check out another branch. Its commits do not belong to this pull request.
+            if loaded.changes.branch == branch {
+                unpushed = loaded
+            } else {
+                failure = translate(
+                    "The worktree is on {{current}}, but this pull request uses {{branch}}. Check out that branch first.",
+                    ["current": loaded.changes.branch, "branch": branch]
+                )
+            }
         } catch {
             failure = ErrorMessage.text(for: error, language: language)
         }
@@ -51,7 +64,8 @@ public final class PushModel: Identifiable {
         defer { isSubmitting = false }
         do {
             try await git.push(
-                worktree: record.worktree.path, branch: unpushed.changes.branch, replacingHistory: replacesHistory, in: repository
+                worktree: record.worktree.path, commit: unpushed.changes.head, to: branch, replacingHistory: replacesHistory,
+                in: repository
             )
             return true
         } catch {

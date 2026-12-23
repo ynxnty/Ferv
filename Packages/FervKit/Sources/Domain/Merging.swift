@@ -46,13 +46,18 @@ public protocol MergeMethodStore {
 /// What exists on this Mac for an item, and is affected when the item is merged or closed.
 public struct LocalWork: Equatable, Sendable {
     public var hasDraft: Bool
-    /// The state of the Session, if its CLI is running.
+    /// The state of the running Session.
     public var liveSession: SessionStatus?
+    /// The item the running Session belongs to. A pull request can share the worktree of the issue it was created from.
+    public var sessionItem: WorkItemID?
     public var worktree: SavedWorktree?
 
-    public init(hasDraft: Bool = false, liveSession: SessionStatus? = nil, worktree: SavedWorktree? = nil) {
+    public init(
+        hasDraft: Bool = false, liveSession: SessionStatus? = nil, sessionItem: WorkItemID? = nil, worktree: SavedWorktree? = nil
+    ) {
         self.hasDraft = hasDraft
         self.liveSession = liveSession
+        self.sessionItem = sessionItem
         self.worktree = worktree
     }
 }

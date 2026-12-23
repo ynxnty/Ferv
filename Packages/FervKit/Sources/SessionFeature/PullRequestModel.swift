@@ -42,8 +42,13 @@ public final class PullRequestModel: Identifiable {
         I18n.translate(language, text, vars)
     }
 
+    /// Whether the worktree is on a branch that others work on, which must not be pushed to directly.
+    public var isOnSharedBranch: Bool {
+        changes.map { $0.branch == target || $0.branch == branches?.defaultBranch } ?? false
+    }
+
     public var canSubmit: Bool {
-        !isLoading && !isSubmitting && changes?.commits.isEmpty == false
+        !isLoading && !isOnSharedBranch && !isSubmitting && changes?.commits.isEmpty == false
             && (existing != nil || !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 
@@ -72,7 +77,7 @@ public final class PullRequestModel: Identifiable {
         var number: Int?
         await perform(\.isSubmitting) {
             try await self.git.push(
-                worktree: self.record.worktree.path, branch: changes.branch, replacingHistory: false,
+                worktree: self.record.worktree.path, commit: changes.head, to: changes.branch, replacingHistory: false,
                 in: self.repository
             )
             // An earlier attempt may have created it although the answer was lost.

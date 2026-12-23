@@ -8,7 +8,8 @@ import Testing
     defer { sandbox.remove() }
     let worktree = try await sandbox.client.createWorktree(named: "issue-4", branch: "feat/issue-4", in: sandbox.repository)
     let changes = { try await sandbox.client.changes(inWorktree: worktree.path, against: "trunk", in: sandbox.repository) }
-    #expect(try await changes() == BranchChanges(branch: "feat/issue-4", commits: [], files: []))
+    let base = try await sandbox.run("rev-parse", "HEAD")
+    #expect(try await changes() == BranchChanges(branch: "feat/issue-4", head: base, commits: [], files: []))
 
     // Settings of the user that change the output of `git diff`.
     try await sandbox.run("config", "diff.noprefix", "true")
@@ -52,7 +53,7 @@ import Testing
     let worktree = try await sandbox.client.createWorktree(named: "issue-4", branch: "feat/issue-4", in: sandbox.repository)
     try await sandbox.run("commit", "-q", "--allow-empty", "-m", "Mine", at: worktree.path)
     let push = { try await sandbox.client.push(
-        worktree: worktree.path, branch: "feat/issue-4", replacingHistory: false, in: sandbox.repository
+        worktree: worktree.path, commit: "HEAD", to: "feat/issue-4", replacingHistory: false, in: sandbox.repository
     ) }
 
     try await push()
@@ -97,7 +98,7 @@ private func makePullRequestWorktree(_ sandbox: Sandbox) async throws -> String 
     #expect(unpushed.changes.commits.map(\.message) == ["Address review"])
     #expect(unpushed.replacedCommits.isEmpty)
 
-    try await sandbox.client.push(worktree: path, branch: "fix", replacingHistory: false, in: sandbox.repository)
+    try await sandbox.client.push(worktree: path, commit: "HEAD", to: "fix", replacingHistory: false, in: sandbox.repository)
     let remote = sandbox.directory.appending(path: "remote.git").path
     #expect(try await sandbox.run("log", "-2", "--format=%s", "fix", at: remote) == "Address review\nFix")
 }
@@ -111,9 +112,9 @@ private func makePullRequestWorktree(_ sandbox: Sandbox) async throws -> String 
     let unpushed = try await sandbox.client.unpushedChanges(inWorktree: path, in: sandbox.repository)
     #expect(unpushed.replacedCommits.map(\.message) == ["Fix"])
     await #expect(throws: GitError.remoteHasOtherCommits("fix")) {
-        try await sandbox.client.push(worktree: path, branch: "fix", replacingHistory: false, in: sandbox.repository)
+        try await sandbox.client.push(worktree: path, commit: "HEAD", to: "fix", replacingHistory: false, in: sandbox.repository)
     }
-    try await sandbox.client.push(worktree: path, branch: "fix", replacingHistory: true, in: sandbox.repository)
+    try await sandbox.client.push(worktree: path, commit: "HEAD", to: "fix", replacingHistory: true, in: sandbox.repository)
 
     let remote = sandbox.directory.appending(path: "remote.git").path
     #expect(try await sandbox.run("log", "-1", "--format=%s", "fix", at: remote) == "Fix, rebased")
@@ -132,7 +133,7 @@ private func makePullRequestWorktree(_ sandbox: Sandbox) async throws -> String 
     }
 
     await #expect(throws: GitError.remoteHasOtherCommits("fix")) {
-        try await sandbox.client.push(worktree: path, branch: "fix", replacingHistory: true, in: sandbox.repository)
+        try await sandbox.client.push(worktree: path, commit: "HEAD", to: "fix", replacingHistory: true, in: sandbox.repository)
     }
     let remote = sandbox.directory.appending(path: "remote.git").path
     #expect(try await sandbox.run("log", "-1", "--format=%s", "fix", at: remote) == "By a colleague")
@@ -184,4 +185,39 @@ private func makePullRequestWorktree(_ sandbox: Sandbox) async throws -> String 
     try await sandbox.run("commit", "-q", "--allow-empty", "-m", "Local", at: path)
     try await sandbox.client.fastForward(worktree: path, in: sandbox.repository)
     #expect(try await sandbox.run("log", "-1", "--format=%s", at: path) == "Local")
+}
+
+@Test(arguments: [false, true]) func onlyTheCommitsThatWereShownArePushed(rebased: Bool) async throws {
+    let sandbox = try await Sandbox()
+    defer { sandbox.remove() }
+    let path = try await makePullRequestWorktree(sandbox)
+    try await sandbox.run(["commit", "-q", "--allow-empty", "-m", "Shown"] + (rebased ? ["--amend"] : []), at: path)
+    let shown = try await sandbox.client.unpushedChanges(inWorktree: path, in: sandbox.repository)
+
+    // The agent goes on while the confirmation is open.
+    try await sandbox.run("commit", "-q", "--allow-empty", "-m", "Later", at: path)
+    try await sandbox.client.push(
+        worktree: path, commit: shown.changes.head, to: "fix", replacingHistory: rebased, in: sandbox.repository
+    )
+
+    let remote = sandbox.directory.appending(path: "remote.git").path
+    #expect(try await sandbox.run("log", "-1", "--format=%s", "fix", at: remote) == "Shown")
+    #expect(try await sandbox.client.unpushedChanges(inWorktree: path, in: sandbox.repository).changes.commits.map(\.message) == ["Later"])
+}
+
+@Test func aCloneThatFollowsOneBranchCanCheckOutAPullRequest() async throws {
+    let sandbox = try await Sandbox()
+    defer { sandbox.remove() }
+    _ = try await makePullRequestWorktree(sandbox)
+    let root = sandbox.directory.appending(path: "single").path
+    try await Sandbox.git(["clone", "-q", "--single-branch", sandbox.directory.appending(path: "remote.git").path, root])
+    try await sandbox.run("remote", "set-url", "origin", "https://github.com/acme/web.git", at: root)
+    try await sandbox.run(
+        "config", "url.\(sandbox.directory.appending(path: "remote.git").path).insteadOf", "https://github.com/acme/web.git", at: root
+    )
+
+    let worktree = try await sandbox.client.createWorktree(
+        named: "pr-7", checkingOut: "fix", in: Repository(fullName: "acme/web", localPath: root)
+    )
+    #expect(try await sandbox.run("log", "-1", "--format=%s", at: worktree.path) == "Fix")
 }

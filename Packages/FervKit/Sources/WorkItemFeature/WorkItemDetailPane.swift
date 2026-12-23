@@ -30,6 +30,13 @@ public struct WorkItemDetailPane: View {
             VStack(spacing: 0) {
                 WorkItemDetailHeader(item: detail)
                 Divider()
+                // The overview shows it next to the comment field.
+                if model.visibleDetailTab != .overview, let failure = model.changeFailures[detail.id] {
+                    Label(failure, systemImage: "exclamationmark.triangle").font(.ui(12)).foregroundStyle(Palette.danger)
+                        .textSelection(.enabled)
+                        .padding(.horizontal, 24).padding(.vertical, 10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 switch model.visibleDetailTab {
                 case .overview: OverviewTab(item: detail)
                 case .session:

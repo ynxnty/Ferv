@@ -45,7 +45,9 @@ public struct NewItemSheet: View {
                 Spacer()
                 Button(model.translate("Cancel")) { dismiss() }
                     .buttonStyle(SecondaryButtonStyle())
-                    .keyboardShortcut(.cancelAction)
+                    // Esc must not throw away text.
+                    .keyboardShortcut(model.isEmpty ? .cancelAction : nil)
+                    .disabled(model.isSubmitting)
                 Button {
                     Task {
                         guard let id = await model.submit() else { return }

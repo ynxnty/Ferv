@@ -39,6 +39,21 @@ struct FakeSignalReader: AgentSignalReader {
     }
 }
 
+actor Gate {
+    private var isClosed = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func close() { isClosed = true }
+    func open() {
+        isClosed = false
+        waiting.forEach { $0.resume() }
+        waiting = []
+    }
+    func pass() async {
+        if isClosed { await withCheckedContinuation { waiting.append($0) } }
+    }
+}
+
 final class FakeAgent: AgentRunner, @unchecked Sendable {
     var executable: String? = "/bin/devin"
     var failure: GitError?
@@ -57,7 +72,16 @@ final class FakeAgent: AgentRunner, @unchecked Sendable {
         return processes.last!
     }
     var stored: [AgentConversation]? = []
-    func conversations(in directory: String, executablePath: String) async -> [AgentConversation]? { stored }
+    private let gate = Gate()
+
+    /// Keeps launches waiting, as a slow network or CLI would.
+    func holdLaunches() async { await gate.close() }
+    func releaseLaunches() async { await gate.open() }
+
+    func conversations(in directory: String, executablePath: String) async -> [AgentConversation]? {
+        await gate.pass()
+        return stored
+    }
     func signalReader() -> any AgentSignalReader { FakeSignalReader() }
     func keys(for approval: AgentApproval) -> Data { Data(approval == .approve ? "\r".utf8 : "\u{1B}".utf8) }
 }
@@ -337,13 +361,104 @@ private func makePullRequest(number: Int = 7, ci: WorkItemCIStatus = .passed, fo
     await eventually { session.status == .running }
     await fixture.model.openDraft(for: makeIssue(), in: web)
     let work = fixture.model.localWork(for: makeIssue(), in: web)
-    #expect(work == LocalWork(hasDraft: true, liveSession: .running, worktree: session.worktree))
+    #expect(work == LocalWork(hasDraft: true, liveSession: .running, sessionItem: item, worktree: session.worktree))
 
     await fixture.git.set(unsaved: UnsavedWork(uncommittedFiles: ["a"]), at: session.worktree.path)
-    await fixture.model.finish(item, removing: work.worktree, in: web)
+    await fixture.model.finish(item, endingSessionOf: work.sessionItem, removing: work.worktree, in: web)
 
     #expect(process.terminated)
     #expect(fixture.model.drafts.isEmpty)
     #expect(fixture.worktrees.pendingRemoval?.worktree == session.worktree)
     #expect(await fixture.git.discarded.isEmpty)
+}
+
+@MainActor
+private final class FakeNotifier: SessionNotifying {
+    var isAppActive = false
+    private(set) var permissionRequests = 0
+    private(set) var shown: [String] = []
+    private(set) var current: [WorkItemID: String] = [:]
+
+    func requestPermission() { permissionRequests += 1 }
+    func notify(_ item: WorkItemID, title: String, body: String) {
+        shown.append("\(title): \(body)")
+        current[item] = body
+    }
+    func withdraw(_ item: WorkItemID) { current[item] = nil }
+}
+
+@MainActor
+@Test func notificationsAreShownOncePerRequestWhileFervIsInTheBackground() async throws {
+    let fixture = RunFixture()
+    let notifier = FakeNotifier()
+    fixture.model.notifier = notifier
+    await fixture.model.openDraft(for: makeIssue(), in: web)
+    #expect(notifier.permissionRequests == 0)
+    let (session, process) = try await fixture.run()
+    #expect(notifier.permissionRequests == 1)
+    let signal = { (output: String, status: SessionStatus) in
+        process.print(output)
+        await eventually { session.status == status }
+    }
+
+    await signal("<working>", .running)
+    await signal("<approval>", .waitingForApproval)
+    // The CLI repeats the signal while the same request is open.
+    process.print("<approval>")
+    process.print("text")
+    await eventually { session.screenText.contains("text") }
+    #expect(notifier.shown == ["acme/web #4: The agent is waiting for your approval. (feat/issue-4)"])
+
+    await signal("<working>", .running)
+    #expect(notifier.current.isEmpty)
+    await signal("<question>", .waitingForAnswer)
+    await signal("<done>", .completed)
+    #expect(notifier.shown.count == 3)
+    #expect(notifier.current[item]?.hasPrefix("The agent has finished.") == true)
+
+    // In front, Ferv only clears what is out of date.
+    notifier.isAppActive = true
+    await signal("<approval>", .waitingForApproval)
+    #expect(notifier.shown.count == 3)
+    #expect(notifier.current.isEmpty)
+}
+
+@MainActor
+@Test func aPullRequestKnowsTheSessionOfTheIssueItCameFrom() async throws {
+    let fixture = RunFixture()
+    await fixture.model.openDraft(for: makeIssue(), in: web)
+    fixture.model.setBranch("fix/crash", for: item)
+    await fixture.model.run(item, in: web)
+    let session = try #require(fixture.model.sessions[item])
+    let pull = makePullRequest()
+
+    let work = fixture.model.localWork(for: pull, in: web)
+    #expect(work.sessionItem == item)
+    #expect(work.worktree == session.worktree)
+    // A fork can use the same branch name by chance.
+    #expect(fixture.model.localWork(for: makePullRequest(fork: true), in: web) == LocalWork())
+
+    await fixture.model.finish(pull.id, endingSessionOf: work.sessionItem, removing: work.worktree, in: web)
+    #expect(!session.isLive)
+    #expect(fixture.worktrees.worktrees.isEmpty)
+}
+
+@MainActor
+@Test func closingAnItemStopsASessionThatIsAboutToStart() async throws {
+    let fixture = RunFixture()
+    await fixture.model.openDraft(for: makeIssue(), in: web)
+    await fixture.agent.holdLaunches()
+    let running = Task { await fixture.model.run(item, in: web) }
+    await eventually { fixture.model.launching.contains(item) }
+    let work = fixture.model.localWork(for: makeIssue(), in: web)
+    #expect(work.liveSession == .unknown && work.sessionItem == item)
+
+    let finishing = Task { await fixture.model.finish(item, endingSessionOf: item, removing: nil, in: web) }
+    try await Task.sleep(for: .milliseconds(20))
+    await fixture.agent.releaseLaunches()
+    await running.value
+    await finishing.value
+
+    #expect(fixture.agent.launches.isEmpty)
+    #expect(fixture.model.sessions.isEmpty && fixture.model.drafts.isEmpty)
 }
