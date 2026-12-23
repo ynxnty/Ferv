@@ -1,3 +1,5 @@
+import Foundation
+
 /// The result of checking the GitHub connection through `gh`.
 public enum GitHubConnectionState: Equatable, Sendable {
     case notInstalled
@@ -34,6 +36,16 @@ public protocol GitHubTokenProvider: Sendable {
     func token(executablePath: String) async -> GitHubToken?
 }
 
+/// Errors from GitHub API requests through `gh`.
+public enum GitHubAPIError: Error, Equatable, Sendable {
+    case rateLimited(until: Date)
+    case offline
+    case notInstalled
+    case unauthorized
+    case notFound
+    case server(String)
+}
+
 /// The GitHub boundary. `gh` detection and authentication specifics stay in `GitHubClient`.
 public protocol GitHub: Sendable {
     /// Finds the `gh` executable, including common install locations when PATH is minimal.
@@ -46,4 +58,8 @@ public protocol GitHub: Sendable {
     func lookupRepository(_ fullName: String) async -> GitHubRepositoryLookup
     /// Returns the number of open issues and pull requests, or nil if it cannot be fetched.
     func openItemCount(_ fullName: String) async -> Int?
+    /// Fetches every issue and pull request in a repository.
+    func fetchWorkItems(in repository: String) async throws -> [WorkItemSummary]
+    /// Fetches the full details of one issue or pull request.
+    func fetchWorkItemDetail(_ id: WorkItemID) async throws -> WorkItemDetail
 }

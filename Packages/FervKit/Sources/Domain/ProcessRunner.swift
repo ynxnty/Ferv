@@ -27,14 +27,22 @@ public enum ProcessRunner {
         process.standardOutput = outputPipe
         process.standardError = errorPipe
 
+        // `waitUntilExit()` can miss the exit of a short process when called from a concurrency thread
+        // and then never returns, so the exit is observed through a handler set before launching.
+        let (exits, exit) = AsyncStream.makeStream(of: Int32.self)
+        process.terminationHandler = { finished in
+            exit.yield(finished.terminationStatus)
+            exit.finish()
+        }
+
         do {
             try process.run()
             async let outputData = readToEnd(outputPipe.fileHandleForReading)
             async let errorData = readToEnd(errorPipe.fileHandleForReading)
             let (output, error) = await (outputData, errorData)
-            process.waitUntilExit()
+            let exitCode = await exits.first { _ in true } ?? -1
             return ProcessResult(
-                exitCode: process.terminationStatus,
+                exitCode: exitCode,
                 standardOutput: String(decoding: output, as: UTF8.self),
                 standardError: String(decoding: error, as: UTF8.self),
                 launchFailed: false

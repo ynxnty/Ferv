@@ -90,6 +90,10 @@ private actor FakeGitHub: GitHub {
     func token() async -> GitHubToken? { currentToken }
     func lookupRepository(_ fullName: String) async -> GitHubRepositoryLookup { .notFound }
     func openItemCount(_ fullName: String) async -> Int? { nil }
+    func fetchWorkItems(in repository: String) async throws -> [WorkItemSummary] { [] }
+    func fetchWorkItemDetail(_ id: WorkItemID) async throws -> WorkItemDetail {
+        throw GitHubAPIError.notFound
+    }
 }
 
 @MainActor

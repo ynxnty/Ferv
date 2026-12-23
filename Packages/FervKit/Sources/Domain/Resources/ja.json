@@ -276,5 +276,17 @@
  "No repositories yet.": "リポジトリはまだありません。",
  "No repository selected": "リポジトリが選択されていません",
  "Select or register a repository from the sidebar.": "サイドバーからリポジトリを選択または登録してください。",
- "Registering…": "登録中…"
+ "Registering…": "登録中…",
+ "Offline. Showing the last synced content.": "オフラインです。最後に同期した内容を表示しています。",
+ "GitHub rate limit reached. Automatic sync resumes at {{time}}.": "GitHubのAPI利用上限に達しました。{{time}}に自動同期を再開します。",
+ "GitHub CLI is not installed.": "GitHub CLIがインストールされていません。",
+ "GitHub authentication failed. Run `gh auth login`.": "GitHubの認証に失敗しました。`gh auth login` を実行してください。",
+ "Repository was not found on GitHub.": "GitHubリポジトリが見つかりません。",
+ "Syncing…": "同期中…",
+ "Last synced {{time}}": "最後の同期: {{time}}",
+ "Never synced": "未同期",
+ "Refresh": "更新",
+ "Offline": "オフライン",
+ "{{count}} cached items": "キャッシュ済み {{count}}件",
+ "No cached items yet.": "キャッシュされたアイテムはまだありません。"
 }

@@ -1,0 +1,394 @@
+import Domain
+import Foundation
+import Testing
+import WorkItemFeature
+
+private final class InMemoryWorkItemCache: WorkItemCache {
+    var summaries: [String: [WorkItemSummary]] = [:]
+    var details: [WorkItemID: WorkItemDetail] = [:]
+    var syncStates: [String: WorkItemSyncState] = [:]
+    var rateLimitReset: Date?
+
+    func loadSummaries(for repository: String) -> [WorkItemSummary] {
+        summaries[repository.lowercased()] ?? []
+    }
+
+    func saveSummaries(_ summaries: [WorkItemSummary], for repository: String) {
+        self.summaries[repository.lowercased()] = summaries
+    }
+
+    func loadDetail(_ id: WorkItemID) -> WorkItemDetail? {
+        details[id]
+    }
+
+    func saveDetail(_ detail: WorkItemDetail) {
+        details[detail.id] = detail
+    }
+
+    func loadSyncState(for repository: String) -> WorkItemSyncState {
+        syncStates[repository.lowercased()] ?? WorkItemSyncState()
+    }
+
+    func saveSyncState(_ state: WorkItemSyncState, for repository: String) {
+        syncStates[repository.lowercased()] = state
+    }
+
+    func loadRateLimitReset() -> Date? {
+        rateLimitReset
+    }
+
+    func saveRateLimitReset(_ date: Date?) {
+        rateLimitReset = date
+    }
+}
+
+private final class TestClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var current: Date
+
+    init(_ date: Date) {
+        current = date
+    }
+
+    var now: Date {
+        lock.lock()
+        defer { lock.unlock() }
+        return current
+    }
+
+    func set(_ date: Date) {
+        lock.lock()
+        current = date
+        lock.unlock()
+    }
+
+    func callAsFunction() -> Date { now }
+}
+
+private actor FakeGitHub: GitHub {
+    var itemsResult: Result<[WorkItemSummary], GitHubAPIError>
+    var detailResult: Result<WorkItemDetail, GitHubAPIError>
+    private(set) var itemCalls: [String] = []
+    private(set) var detailCalls: [WorkItemID] = []
+    private var blockNextFetch = false
+    private var releaseContinuation: CheckedContinuation<Void, Never>?
+    private var startWaiters: [CheckedContinuation<Void, Never>] = []
+    private var countWaiters: [(Int, CheckedContinuation<Void, Never>)] = []
+
+    init(
+        itemsResult: Result<[WorkItemSummary], GitHubAPIError> = .success([]),
+        detailResult: Result<WorkItemDetail, GitHubAPIError> = .failure(.notFound)
+    ) {
+        self.itemsResult = itemsResult
+        self.detailResult = detailResult
+    }
+
+    func setItemsResult(_ result: Result<[WorkItemSummary], GitHubAPIError>) {
+        itemsResult = result
+    }
+
+    func setDetailResult(_ result: Result<WorkItemDetail, GitHubAPIError>) {
+        detailResult = result
+    }
+
+    func blockNextFetchCall() {
+        blockNextFetch = true
+    }
+
+    func waitUntilFetchStarted() async {
+        if !itemCalls.isEmpty { return }
+        await withCheckedContinuation { continuation in
+            startWaiters.append(continuation)
+        }
+    }
+
+    func waitForFetchCount(_ count: Int) async {
+        if itemCalls.count >= count { return }
+        await withCheckedContinuation { continuation in
+            countWaiters.append((count, continuation))
+        }
+    }
+
+    func releaseBlockedFetch() {
+        releaseContinuation?.resume()
+        releaseContinuation = nil
+    }
+
+    func locateExecutable() async -> String? { "/opt/homebrew/bin/gh" }
+    func connection() async -> GitHubConnectionState { .connected(username: "octocat") }
+    func token() async -> GitHubToken? { nil }
+    func lookupRepository(_ fullName: String) async -> GitHubRepositoryLookup { .notFound }
+    func openItemCount(_ fullName: String) async -> Int? { nil }
+
+    func fetchWorkItems(in repository: String) async throws -> [WorkItemSummary] {
+        itemCalls.append(repository)
+        let startWaiters = startWaiters
+        self.startWaiters.removeAll()
+        for waiter in startWaiters { waiter.resume() }
+        resumeCountWaiters()
+        if blockNextFetch {
+            blockNextFetch = false
+            await withCheckedContinuation { continuation in
+                releaseContinuation = continuation
+            }
+        }
+        return try itemsResult.get()
+    }
+
+    func fetchWorkItemDetail(_ id: WorkItemID) async throws -> WorkItemDetail {
+        detailCalls.append(id)
+        return try detailResult.get()
+    }
+
+    private func resumeCountWaiters() {
+        let ready = countWaiters.filter { itemCalls.count >= $0.0 }
+        countWaiters.removeAll { itemCalls.count >= $0.0 }
+        for waiter in ready { waiter.1.resume() }
+    }
+}
+
+private func makeSummary(number: Int, repository: String = "acme/web", title: String = "Item") -> WorkItemSummary {
+    WorkItemSummary(
+        id: WorkItemID(repository: repository, number: number),
+        kind: .issue,
+        title: title,
+        state: .open,
+        author: "alice",
+        updatedAt: Date(timeIntervalSince1970: 100)
+    )
+}
+
+private func makeDetail(number: Int, repository: String = "acme/web", title: String = "Item") -> WorkItemDetail {
+    WorkItemDetail(
+        id: WorkItemID(repository: repository, number: number),
+        kind: .issue,
+        title: title,
+        state: .open,
+        author: "alice",
+        createdAt: Date(timeIntervalSince1970: 100),
+        updatedAt: Date(timeIntervalSince1970: 200)
+    )
+}
+
+@MainActor
+@Test func syncLoadsCachedContentThenUpdatesFromGitHub() async {
+    let repository = Repository(fullName: "acme/web", localPath: "/tmp/web")
+    let cache = InMemoryWorkItemCache()
+    let cached = makeSummary(number: 1, title: "Cached")
+    cache.saveSummaries([cached], for: repository.fullName)
+    cache.saveSyncState(WorkItemSyncState(lastSyncedAt: Date(timeIntervalSince1970: 100)), for: repository.fullName)
+    let fresh = makeSummary(number: 1, title: "Fresh")
+    let fake = FakeGitHub(itemsResult: .success([fresh]))
+    let clock = TestClock(Date(timeIntervalSince1970: 500))
+    let model = WorkItemModel(github: fake, cache: cache, now: clock.callAsFunction)
+
+    model.setActiveRepository(repository)
+    #expect(model.summaries == [cached])
+    #expect(model.lastSyncedAt == Date(timeIntervalSince1970: 100))
+
+    await model.sync(repository: repository, trigger: .manual)
+
+    #expect(model.summaries == [fresh])
+    #expect(model.lastSyncedAt == Date(timeIntervalSince1970: 500))
+    #expect(model.syncFailure == nil)
+    #expect(cache.loadSummaries(for: "acme/web") == [fresh])
+    #expect(cache.loadSyncState(for: "acme/web").lastSyncedAt == Date(timeIntervalSince1970: 500))
+    #expect(await fake.itemCalls == ["acme/web"])
+}
+
+@MainActor
+@Test func syncFailureKeepsCachedContentAndReportsOffline() async {
+    let repository = Repository(fullName: "acme/web", localPath: "/tmp/web")
+    let cache = InMemoryWorkItemCache()
+    let cached = makeSummary(number: 1, title: "Cached")
+    cache.saveSummaries([cached], for: repository.fullName)
+    cache.saveSyncState(WorkItemSyncState(lastSyncedAt: Date(timeIntervalSince1970: 100)), for: repository.fullName)
+    let fake = FakeGitHub(itemsResult: .failure(.offline))
+    let clock = TestClock(Date(timeIntervalSince1970: 500))
+    let model = WorkItemModel(github: fake, cache: cache, now: clock.callAsFunction)
+    model.setActiveRepository(repository)
+
+    await model.sync(repository: repository, trigger: .manual)
+
+    #expect(model.summaries == [cached])
+    #expect(model.lastSyncedAt == Date(timeIntervalSince1970: 100))
+    #expect(model.syncFailure == .offline)
+    #expect(model.isOffline)
+    #expect(model.failureReason == "Offline. Showing the last synced content.")
+    #expect(cache.loadSummaries(for: "acme/web") == [cached])
+    #expect(cache.loadSyncState(for: "acme/web").lastFailure == .offline)
+}
+
+@MainActor
+@Test func rateLimitStopsAutomaticSyncUntilReset() async {
+    let repository = Repository(fullName: "acme/web", localPath: "/tmp/web")
+    let cache = InMemoryWorkItemCache()
+    let reset = Date(timeIntervalSince1970: 1_000)
+    let fake = FakeGitHub(itemsResult: .failure(.rateLimited(until: reset)))
+    let clock = TestClock(Date(timeIntervalSince1970: 500))
+    let model = WorkItemModel(github: fake, cache: cache, now: clock.callAsFunction)
+    model.setActiveRepository(repository)
+
+    await model.sync(repository: repository, trigger: .manual)
+
+    #expect(model.syncFailure == .rateLimited(until: reset))
+    #expect(model.rateLimitedUntil == reset)
+    #expect(cache.loadRateLimitReset() == reset)
+    #expect(await fake.itemCalls.count == 1)
+
+    clock.set(Date(timeIntervalSince1970: 600))
+    await model.sync(repository: repository, trigger: .periodic)
+    #expect(await fake.itemCalls.count == 1)
+    #expect(model.syncFailure == .rateLimited(until: reset))
+
+    clock.set(Date(timeIntervalSince1970: 1_001))
+    await fake.setItemsResult(.success([makeSummary(number: 2)]))
+    await model.sync(repository: repository, trigger: .periodic)
+
+    #expect(await fake.itemCalls.count == 2)
+    #expect(model.syncFailure == nil)
+    #expect(model.rateLimitedUntil == nil)
+    #expect(cache.loadRateLimitReset() == nil)
+    #expect(model.summaries.map(\.id.number) == [2])
+}
+
+@MainActor
+@Test func concurrentSyncForTheSameRepositoryRunsOnlyOnce() async {
+    let repository = Repository(fullName: "acme/web", localPath: "/tmp/web")
+    let cache = InMemoryWorkItemCache()
+    let fake = FakeGitHub(itemsResult: .success([makeSummary(number: 1)]))
+    await fake.blockNextFetchCall()
+    let model = WorkItemModel(github: fake, cache: cache)
+    model.setActiveRepository(repository)
+
+    let first = Task { @MainActor in
+        await model.sync(repository: repository, trigger: .periodic)
+    }
+    await fake.waitUntilFetchStarted()
+    await model.sync(repository: repository, trigger: .periodic)
+    await fake.releaseBlockedFetch()
+    await first.value
+
+    #expect(await fake.itemCalls.count == 1)
+}
+
+@MainActor
+@Test func openingAnItemShowsCachedDetailThenRefreshesIt() async {
+    let repository = Repository(fullName: "acme/web", localPath: "/tmp/web")
+    let id = WorkItemID(repository: "acme/web", number: 4)
+    let cache = InMemoryWorkItemCache()
+    let cachedDetail = makeDetail(number: 4, title: "Cached detail")
+    cache.saveDetail(cachedDetail)
+    cache.saveSummaries([cachedDetail.summary], for: repository.fullName)
+    let freshDetail = makeDetail(number: 4, title: "Fresh detail")
+    let fake = FakeGitHub(itemsResult: .success([freshDetail.summary]), detailResult: .success(freshDetail))
+    let model = WorkItemModel(github: fake, cache: cache)
+    model.setActiveRepository(repository)
+
+    await model.openItem(id)
+
+    #expect(model.selectedItemID == id)
+    #expect(model.detail == freshDetail)
+    #expect(cache.loadDetail(id) == freshDetail)
+    #expect(model.summaries.first?.title == "Fresh detail")
+    #expect(await fake.detailCalls == [id])
+    #expect(await fake.itemCalls == ["acme/web"])
+}
+
+@MainActor
+@Test func itemDetailStaysVisibleWhenRefreshFails() async {
+    let repository = Repository(fullName: "acme/web", localPath: "/tmp/web")
+    let id = WorkItemID(repository: "acme/web", number: 4)
+    let cache = InMemoryWorkItemCache()
+    let cachedDetail = makeDetail(number: 4, title: "Cached detail")
+    cache.saveDetail(cachedDetail)
+    cache.saveSummaries([cachedDetail.summary], for: repository.fullName)
+    let fake = FakeGitHub(itemsResult: .failure(.offline), detailResult: .failure(.offline))
+    let model = WorkItemModel(github: fake, cache: cache)
+    model.setActiveRepository(repository)
+
+    await model.openItem(id)
+
+    #expect(model.detail == cachedDetail)
+    #expect(model.syncFailure == .offline)
+    #expect(model.isOffline)
+}
+
+@MainActor
+@Test func periodicSyncRepeatsWhileTheRepositoryIsDisplayed() async {
+    let repository = Repository(fullName: "acme/web", localPath: "/tmp/web")
+    let cache = InMemoryWorkItemCache()
+    let fake = FakeGitHub(itemsResult: .success([makeSummary(number: 1)]))
+    let model = WorkItemModel(github: fake, cache: cache, autoSyncInterval: .milliseconds(20))
+    model.setActiveRepository(repository)
+
+    let task = Task { @MainActor in
+        await model.runAutoSync()
+    }
+    await fake.waitForFetchCount(2)
+    task.cancel()
+    await task.value
+
+    #expect(await fake.itemCalls.count >= 2)
+}
+
+@MainActor
+@Test func failureReasonFollowsTheDisplayLanguage() async {
+    let repository = Repository(fullName: "acme/web", localPath: "/tmp/web")
+    let cache = InMemoryWorkItemCache()
+    let fake = FakeGitHub(itemsResult: .failure(.offline))
+    let model = WorkItemModel(github: fake, cache: cache, language: .ja)
+    model.setActiveRepository(repository)
+
+    await model.sync(repository: repository, trigger: .manual)
+
+    #expect(model.failureReason == "オフラインです。最後に同期した内容を表示しています。")
+}
+
+@MainActor
+@Test func manualRefreshStillRunsDuringRateLimit() async {
+    let repository = Repository(fullName: "acme/web", localPath: "/tmp/web")
+    let cache = InMemoryWorkItemCache()
+    let reset = Date(timeIntervalSince1970: 1_000)
+    let fake = FakeGitHub(itemsResult: .failure(.rateLimited(until: reset)))
+    let clock = TestClock(Date(timeIntervalSince1970: 500))
+    let model = WorkItemModel(github: fake, cache: cache, now: clock.callAsFunction)
+    model.setActiveRepository(repository)
+
+    await model.sync(repository: repository, trigger: .periodic)
+    #expect(await fake.itemCalls.count == 1)
+    await model.sync(repository: repository, trigger: .periodic)
+    #expect(await fake.itemCalls.count == 1)
+
+    await fake.setItemsResult(.success([makeSummary(number: 3)]))
+    await model.sync(repository: repository, trigger: .manual)
+
+    #expect(await fake.itemCalls.count == 2)
+    #expect(model.syncFailure == nil)
+    #expect(model.rateLimitedUntil == nil)
+    #expect(model.summaries.map(\.id.number) == [3])
+}
+
+@MainActor
+@Test func expiredRateLimitFailureIsClearedFromCache() async {
+    let repository = Repository(fullName: "acme/web", localPath: "/tmp/web")
+    let reset = Date(timeIntervalSince1970: 1_000)
+    let cache = InMemoryWorkItemCache()
+    cache.saveRateLimitReset(reset)
+    cache.saveSyncState(WorkItemSyncState(lastFailure: .rateLimited(until: reset)), for: repository.fullName)
+    let fake = FakeGitHub(itemsResult: .success([makeSummary(number: 1)]))
+    await fake.blockNextFetchCall()
+    let clock = TestClock(Date(timeIntervalSince1970: 1_001))
+    let model = WorkItemModel(github: fake, cache: cache, now: clock.callAsFunction)
+    model.setActiveRepository(repository)
+
+    let first = Task { @MainActor in
+        await model.sync(repository: repository, trigger: .periodic)
+    }
+    await fake.waitUntilFetchStarted()
+    await model.sync(repository: repository, trigger: .periodic)
+    #expect(cache.loadSyncState(for: repository.fullName).lastFailure == nil)
+    #expect(cache.loadRateLimitReset() == nil)
+    await fake.releaseBlockedFetch()
+    await first.value
+}

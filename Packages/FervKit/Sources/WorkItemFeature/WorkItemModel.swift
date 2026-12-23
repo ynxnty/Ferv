@@ -1,0 +1,274 @@
+import Domain
+import Foundation
+import Observation
+
+/// What caused a sync attempt.
+public enum WorkItemSyncTrigger: Equatable, Sendable {
+    case launch
+    case appBecameActive
+    case itemOpened
+    case periodic
+    case manual
+
+    var isAutomatic: Bool { self != .manual }
+}
+
+/// Loads and caches issues and pull requests, keeping them fresh while a repository is displayed.
+@MainActor
+@Observable
+public final class WorkItemModel {
+    public var language: Language
+
+    public private(set) var activeRepository: Repository?
+    public private(set) var summaries: [WorkItemSummary] = []
+    public private(set) var selectedItemID: WorkItemID?
+    public private(set) var detail: WorkItemDetail?
+    public private(set) var isSyncing = false
+    public private(set) var isLoadingDetail = false
+    public private(set) var lastSyncedAt: Date?
+    public private(set) var syncFailure: WorkItemSyncFailure?
+    public private(set) var rateLimitedUntil: Date?
+
+    private let github: any GitHub
+    private let cache: any WorkItemCache
+    private let now: @Sendable () -> Date
+    private let autoSyncInterval: Duration
+    private var syncingRepositories: Set<String> = []
+    private var loadingDetails: Set<WorkItemID> = []
+
+    public init(
+        github: any GitHub,
+        cache: any WorkItemCache,
+        language: Language = .en,
+        now: @escaping @Sendable () -> Date = { Date() },
+        autoSyncInterval: Duration = .seconds(60)
+    ) {
+        self.github = github
+        self.cache = cache
+        self.language = language
+        self.now = now
+        self.autoSyncInterval = autoSyncInterval
+        self.rateLimitedUntil = cache.loadRateLimitReset()
+    }
+
+    public var isOffline: Bool {
+        syncFailure == .offline
+    }
+
+    public var syncStatusText: String {
+        if isSyncing { return translate("Syncing…") }
+        guard let lastSyncedAt else { return translate("Never synced") }
+        return translate("Last synced {{time}}", ["time": Self.timestampString(lastSyncedAt)])
+    }
+
+    public func translate(_ text: String, _ vars: [String: CustomStringConvertible] = [:]) -> String {
+        I18n.translate(language, text, vars)
+    }
+
+    /// Shows the cached content for a repository and resets the current selection.
+    public func setActiveRepository(_ repository: Repository?) {
+        activeRepository = repository
+        selectedItemID = nil
+        detail = nil
+        isLoadingDetail = false
+        guard let repository else {
+            summaries = []
+            lastSyncedAt = nil
+            syncFailure = nil
+            isSyncing = false
+            return
+        }
+        summaries = cache.loadSummaries(for: repository.fullName)
+        let state = cache.loadSyncState(for: repository.fullName)
+        lastSyncedAt = state.lastSyncedAt
+        syncFailure = state.lastFailure
+    }
+
+    /// Keeps the displayed repository fresh: syncs once and then every interval until cancelled.
+    public func runAutoSync() async {
+        guard let repository = activeRepository else { return }
+        await sync(repository: repository, trigger: .launch)
+        while !Task.isCancelled {
+            do {
+                try await Task.sleep(for: autoSyncInterval)
+            } catch {
+                break
+            }
+            guard !Task.isCancelled, activeRepository?.id == repository.id else { break }
+            await sync(repository: repository, trigger: .periodic)
+        }
+    }
+
+    public func sync(repository: Repository, trigger: WorkItemSyncTrigger = .manual) async {
+        let current = now()
+        if let until = rateLimitedUntil {
+            if current < until {
+                if trigger.isAutomatic {
+                    if activeRepository?.id == repository.id {
+                        syncFailure = .rateLimited(until: until)
+                    }
+                    return
+                }
+            } else {
+                clearExpiredRateLimit(for: repository)
+            }
+        }
+
+        let repositoryID = repository.id
+        guard !syncingRepositories.contains(repositoryID) else { return }
+        syncingRepositories.insert(repositoryID)
+        if activeRepository?.id == repositoryID { isSyncing = true }
+
+        defer {
+            syncingRepositories.remove(repositoryID)
+            if activeRepository?.id == repositoryID { isSyncing = false }
+        }
+
+        do {
+            let items = try await github.fetchWorkItems(in: repository.fullName)
+            cache.saveSummaries(items, for: repository.fullName)
+            var state = cache.loadSyncState(for: repository.fullName)
+            state.lastSyncedAt = now()
+            state.lastFailure = nil
+            cache.saveSyncState(state, for: repository.fullName)
+            if rateLimitedUntil != nil {
+                rateLimitedUntil = nil
+                cache.saveRateLimitReset(nil)
+            }
+
+            if activeRepository?.id == repositoryID {
+                summaries = items
+                lastSyncedAt = state.lastSyncedAt
+                syncFailure = nil
+            }
+        } catch {
+            commitSyncFailure(Self.failure(from: error), for: repository.fullName)
+        }
+    }
+
+    private func clearExpiredRateLimit(for repository: Repository) {
+        rateLimitedUntil = nil
+        cache.saveRateLimitReset(nil)
+        if case .rateLimited = syncFailure { syncFailure = nil }
+        var state = cache.loadSyncState(for: repository.fullName)
+        if case .rateLimited = state.lastFailure {
+            state.lastFailure = nil
+            cache.saveSyncState(state, for: repository.fullName)
+        }
+    }
+
+    private func commitSyncFailure(_ failure: WorkItemSyncFailure, for repository: String) {
+        var state = cache.loadSyncState(for: repository)
+        state.lastFailure = failure
+        cache.saveSyncState(state, for: repository)
+
+        if activeRepository?.id == repository.lowercased() {
+            syncFailure = failure
+        }
+        if case .rateLimited(let until) = failure {
+            rateLimitedUntil = until
+            cache.saveRateLimitReset(until)
+        }
+    }
+
+    /// Opens an item using its cache immediately, then refreshes the detail and the repository.
+    public func openItem(_ id: WorkItemID) async {
+        selectedItemID = id
+        detail = cache.loadDetail(id)
+        isLoadingDetail = loadingDetails.contains(id)
+        await fetchDetail(id)
+        if let repository = activeRepository,
+           repository.id == id.repository.lowercased() {
+            await sync(repository: repository, trigger: .itemOpened)
+        }
+    }
+
+    private func fetchDetail(_ id: WorkItemID) async {
+        if let until = rateLimitedUntil, now() < until { return }
+        guard !loadingDetails.contains(id) else { return }
+        loadingDetails.insert(id)
+        if selectedItemID == id { isLoadingDetail = true }
+        defer {
+            loadingDetails.remove(id)
+            if selectedItemID == id { isLoadingDetail = false }
+        }
+
+        do {
+            let fetched = try await github.fetchWorkItemDetail(id)
+            cache.saveDetail(fetched)
+            updateSummary(from: fetched)
+            if selectedItemID == id { detail = fetched }
+        } catch {
+            commitSyncFailure(Self.failure(from: error), for: id.repository)
+        }
+    }
+
+    private func updateSummary(from detail: WorkItemDetail) {
+        let repository = detail.id.repository
+        var cached = cache.loadSummaries(for: repository)
+        guard let index = cached.firstIndex(where: { $0.id == detail.id }) else { return }
+        let updated = detail.summary
+        if cached[index] != updated {
+            cached[index] = updated
+            cache.saveSummaries(cached, for: repository)
+            if activeRepository?.id == repository.lowercased() {
+                summaries = cached
+            }
+        }
+    }
+
+    public var failureReason: String? {
+        guard let syncFailure else { return nil }
+        switch syncFailure {
+        case .offline:
+            return translate("Offline. Showing the last synced content.")
+        case .rateLimited(let until):
+            return translate(
+                "GitHub rate limit reached. Automatic sync resumes at {{time}}.",
+                ["time": Self.timeString(until)]
+            )
+        case .notInstalled:
+            return translate("GitHub CLI is not installed.")
+        case .unauthorized:
+            return translate("GitHub authentication failed. Run `gh auth login`.")
+        case .notFound:
+            return translate("Repository was not found on GitHub.")
+        case .failed(let message):
+            return message
+        }
+    }
+
+    private static func failure(from error: Error) -> WorkItemSyncFailure {
+        guard let apiError = error as? GitHubAPIError else {
+            return .failed(error.localizedDescription)
+        }
+        switch apiError {
+        case .rateLimited(let until):
+            return .rateLimited(until: until)
+        case .offline:
+            return .offline
+        case .notInstalled:
+            return .notInstalled
+        case .unauthorized:
+            return .unauthorized
+        case .notFound:
+            return .notFound
+        case .server(let message):
+            return .failed(message)
+        }
+    }
+
+    private static func timeString(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.timeStyle = .short
+        formatter.dateStyle = .none
+        return formatter.string(from: date)
+    }
+
+    private static func timestampString(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .short
+        formatter.timeStyle = .short
+        return formatter.string(from: date)
+    }
+}
