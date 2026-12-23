@@ -340,6 +340,11 @@ private func makeFixtureClient(
     let client = try makeFixtureClient(directory: root, [
         (path: "repos/acme/web/issues", file: "issues.json", json: issues),
         (path: "repos/acme/web/pulls", file: "pulls.json", json: pulls),
+        (path: "graphql", file: "reviews.json", json: """
+        {"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"number":8,
+        "reviewRequests":{"nodes":[{"requestedReviewer":{"login":"carol"}},{"requestedReviewer":{"slug":"design"}},{"requestedReviewer":null}]},
+        "latestOpinionatedReviews":{"nodes":[{"state":"APPROVED","author":{"login":"dave"}},{"state":"CHANGES_REQUESTED","author":{"login":"carol"}}]}}]}}}}
+        """),
     ])
 
     let items = try await client.fetchWorkItems(in: "acme/web")
@@ -360,6 +365,10 @@ private func makeFixtureClient(
 
     let openPR = items.first { $0.id.number == 8 }
     #expect(openPR?.state == .open)
+    #expect(openPR?.reviewers == [
+        WorkItemReviewer(login: "carol", verdict: .pending), WorkItemReviewer(login: "design", verdict: .pending),
+        WorkItemReviewer(login: "dave", verdict: .approved),
+    ])
     #expect(openPR?.labels.map(\.name) == ["ui"])
 }
 
@@ -375,6 +384,9 @@ private func makeFixtureClient(
     let client = try makeFixtureClient(directory: root, [
         (path: "repos/acme/web/issues", file: "issues.json", json: "[\(issue),\(issue)]"),
         (path: "repos/acme/web/pulls", file: "pulls.json", json: "[\(pull),\(pull)]"),
+        (path: "graphql", file: "reviews.json", json: """
+        {"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[]}}}}
+        """),
     ])
 
     #expect(try await client.fetchWorkItems(in: "acme/web").map(\.id.number) == [7])

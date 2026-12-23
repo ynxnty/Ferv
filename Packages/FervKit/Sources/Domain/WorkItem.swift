@@ -82,6 +82,8 @@ public struct WorkItemSummary: Codable, Equatable, Sendable, Identifiable {
     public let commentCount: Int
     public let sourceBranch: String?
     public let targetBranch: String?
+    /// Reviewers of an open pull request.
+    public let reviewers: [WorkItemReviewer]
 
     public init(
         id: WorkItemID,
@@ -93,7 +95,8 @@ public struct WorkItemSummary: Codable, Equatable, Sendable, Identifiable {
         updatedAt: Date,
         commentCount: Int = 0,
         sourceBranch: String? = nil,
-        targetBranch: String? = nil
+        targetBranch: String? = nil,
+        reviewers: [WorkItemReviewer] = []
     ) {
         self.id = id
         self.kind = kind
@@ -105,6 +108,7 @@ public struct WorkItemSummary: Codable, Equatable, Sendable, Identifiable {
         self.commentCount = commentCount
         self.sourceBranch = sourceBranch
         self.targetBranch = targetBranch
+        self.reviewers = reviewers
     }
 }
 
@@ -141,7 +145,10 @@ public struct WorkItemCheck: Codable, Equatable, Sendable {
 public enum WorkItemReviewVerdict: String, Codable, Sendable {
     case approved
     case changesRequested
+    /// Asked for a review that has not been given yet.
     case pending
+    /// Reviewed without approving or requesting changes.
+    case commented
 }
 
 public struct WorkItemReviewer: Codable, Equatable, Sendable, Identifiable {
@@ -291,7 +298,8 @@ public struct WorkItemDetail: Codable, Equatable, Sendable, Identifiable {
             updatedAt: updatedAt,
             commentCount: comments.count,
             sourceBranch: sourceBranch,
-            targetBranch: targetBranch
+            targetBranch: targetBranch,
+            reviewers: state.isOpen ? reviewers : []
         )
     }
 }

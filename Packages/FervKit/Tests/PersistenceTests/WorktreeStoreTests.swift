@@ -31,3 +31,17 @@ import Testing
 
     #expect(UserDefaultsSessionDraftStore(defaults: defaults).load() == [draft])
 }
+
+@Test func stagesAndMergeMethodsRoundTrip() {
+    let suite = "ferv.stage-tests.\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let id = WorkItemID(repository: "acme/web", number: 4)
+
+    UserDefaultsStageStore(defaults: defaults).save([id: .ready])
+    #expect(UserDefaultsStageStore(defaults: defaults).load() == [id: .ready])
+
+    UserDefaultsMergeMethodStore(defaults: defaults).save(.squash, for: "Acme/Web")
+    #expect(UserDefaultsMergeMethodStore(defaults: defaults).method(for: "acme/web") == .squash)
+    #expect(UserDefaultsMergeMethodStore(defaults: defaults).method(for: "acme/api") == nil)
+}
