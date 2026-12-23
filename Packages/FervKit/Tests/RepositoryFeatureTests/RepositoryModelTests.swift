@@ -51,6 +51,10 @@ private actor FakeGitHub: GitHub {
     func openItemCount(_ fullName: String) async -> Int? {
         counts.first { $0.key.caseInsensitiveCompare(fullName) == .orderedSame }?.value
     }
+    func fetchWorkItems(in repository: String) async throws -> [WorkItemSummary] { [] }
+    func fetchWorkItemDetail(_ id: WorkItemID) async throws -> WorkItemDetail {
+        throw GitHubAPIError.notFound
+    }
 }
 
 @MainActor

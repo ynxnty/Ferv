@@ -6,11 +6,13 @@ import Persistence
 import RepositoryFeature
 import SettingsFeature
 import SwiftUI
+import WorkItemFeature
 
 @main
 struct FervApp: App {
     @State private var settings: SettingsModel
     @State private var repositories: RepositoryModel
+    @State private var workItems: WorkItemModel
 
     init() {
         let github = GitHubClient()
@@ -24,6 +26,10 @@ struct FervApp: App {
             git: GitClient(),
             github: github
         ))
+        _workItems = State(initialValue: WorkItemModel(
+            github: github,
+            cache: UserDefaultsWorkItemCache()
+        ))
     }
 
     var body: some Scene {
@@ -31,6 +37,7 @@ struct FervApp: App {
             FervRootView()
                 .environment(settings)
                 .environment(repositories)
+                .environment(workItems)
                 .preferredColorScheme(settings.colorScheme)
                 .frame(minWidth: 1100, minHeight: 680)
         }
