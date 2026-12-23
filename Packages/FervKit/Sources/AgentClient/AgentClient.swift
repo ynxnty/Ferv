@@ -11,6 +11,7 @@ public struct AgentClient: AgentCLI {
     private let appBundleDirectories: [URL]
     private let homebrewDirectories: [URL]
     private let loginLauncher: LoginLauncher
+    let promptDirectory: URL
 
     public init(
         environment: [String: String] = ProcessInfo.processInfo.environment,
@@ -20,9 +21,11 @@ public struct AgentClient: AgentCLI {
             URL(fileURLWithPath: "/opt/homebrew/bin"),
             URL(fileURLWithPath: "/usr/local/bin"),
         ],
-        loginLauncher: LoginLauncher? = nil
+        loginLauncher: LoginLauncher? = nil,
+        promptDirectory: URL = URL.cachesDirectory.appending(path: "Ferv/Prompts", directoryHint: .isDirectory)
     ) {
         self.environment = environment
+        self.promptDirectory = promptDirectory
         self.homeDirectory = homeDirectory
         self.appBundleDirectories = appBundleDirectories ?? AgentClient.defaultAppBundleDirectories(homeDirectory: homeDirectory)
         self.homebrewDirectories = homebrewDirectories

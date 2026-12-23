@@ -21,6 +21,7 @@ struct FervApp: App {
     @State private var worktrees: WorktreeModel
     @State private var sessions: SessionModel
     @State private var board: BoardModel
+    @State private var notifier: SessionNotifier
 
     init() {
         let agent = AgentClient()
@@ -52,6 +53,9 @@ struct FervApp: App {
         )
         _sessions = State(initialValue: sessions)
         _board = State(initialValue: BoardModel(store: UserDefaultsStageStore()))
+        let notifier = SessionNotifier()
+        _notifier = State(initialValue: notifier)
+        sessions.notifier = notifier
         appDelegate.sessions = sessions
     }
 
@@ -66,6 +70,7 @@ struct FervApp: App {
                 .environment(worktrees)
                 .environment(sessions)
                 .environment(board)
+                .environment(notifier)
                 .preferredColorScheme(settings.colorScheme)
                 .frame(minWidth: 1100, minHeight: 680)
         }

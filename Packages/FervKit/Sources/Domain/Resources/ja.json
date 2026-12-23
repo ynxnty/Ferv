@@ -399,5 +399,8 @@
  "Follows from the reviews on GitHub": "GitHub のレビュー状態から決まります",
  "Commented": "コメントのみ",
  "Search and jump (⌘K)": "検索して移動(⌘K)",
- "View": "画面"
+ "View": "画面",
+ "The agent is waiting for your approval.": "エージェントが承認を待っています。",
+ "The agent has a question.": "エージェントから質問があります。",
+ "The agent has finished.": "エージェントの作業が完了しました。"
 }

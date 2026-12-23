@@ -75,15 +75,27 @@ extension AgentClient: AgentRunner {
 
     /// Prompts can contain private issue text, so only the user may read the file.
     private func writePrompt(_ prompt: String) throws -> URL {
-        let directory = URL.cachesDirectory.appending(path: "Ferv/Prompts", directoryHint: .isDirectory)
+        let directory = promptDirectory
         try FileManager.default.createDirectory(
             at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
         )
+        removeAbandonedPrompts(in: directory)
         let file = directory.appending(path: "\(UUID().uuidString).md")
         guard FileManager.default.createFile(
             atPath: file.path, contents: Data(prompt.utf8), attributes: [.posixPermissions: 0o600]
         ) else { throw CocoaError(.fileWriteUnknown) }
         return file
+    }
+
+    /// Files stay behind if Ferv is killed. The CLI only reads them while it starts.
+    private func removeAbandonedPrompts(in directory: URL) {
+        let files = (try? FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: [.contentModificationDateKey]
+        )) ?? []
+        for file in files where file.pathExtension == "md" {
+            let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+            if let modified, modified < Date().addingTimeInterval(-24 * 60 * 60) { try? FileManager.default.removeItem(at: file) }
+        }
     }
 
     private var loginShell: String {

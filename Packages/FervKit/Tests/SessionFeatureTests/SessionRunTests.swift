@@ -347,3 +347,54 @@ private func makePullRequest(number: Int = 7, ci: WorkItemCIStatus = .passed, fo
     #expect(fixture.worktrees.pendingRemoval?.worktree == session.worktree)
     #expect(await fixture.git.discarded.isEmpty)
 }
+
+@MainActor
+private final class FakeNotifier: SessionNotifying {
+    var isAppActive = false
+    private(set) var permissionRequests = 0
+    private(set) var shown: [String] = []
+    private(set) var current: [WorkItemID: String] = [:]
+
+    func requestPermission() { permissionRequests += 1 }
+    func notify(_ item: WorkItemID, title: String, body: String) {
+        shown.append("\(title): \(body)")
+        current[item] = body
+    }
+    func withdraw(_ item: WorkItemID) { current[item] = nil }
+}
+
+@MainActor
+@Test func notificationsAreShownOncePerRequestWhileFervIsInTheBackground() async throws {
+    let fixture = RunFixture()
+    let notifier = FakeNotifier()
+    fixture.model.notifier = notifier
+    await fixture.model.openDraft(for: makeIssue(), in: web)
+    #expect(notifier.permissionRequests == 0)
+    let (session, process) = try await fixture.run()
+    #expect(notifier.permissionRequests == 1)
+    let signal = { (output: String, status: SessionStatus) in
+        process.print(output)
+        await eventually { session.status == status }
+    }
+
+    await signal("<working>", .running)
+    await signal("<approval>", .waitingForApproval)
+    // The CLI repeats the signal while the same request is open.
+    process.print("<approval>")
+    process.print("text")
+    await eventually { session.screenText.contains("text") }
+    #expect(notifier.shown == ["acme/web #4: The agent is waiting for your approval. (feat/issue-4)"])
+
+    await signal("<working>", .running)
+    #expect(notifier.current.isEmpty)
+    await signal("<question>", .waitingForAnswer)
+    await signal("<done>", .completed)
+    #expect(notifier.shown.count == 3)
+    #expect(notifier.current[item]?.hasPrefix("The agent has finished.") == true)
+
+    // In front, Ferv only clears what is out of date.
+    notifier.isAppActive = true
+    await signal("<approval>", .waitingForApproval)
+    #expect(notifier.shown.count == 3)
+    #expect(notifier.current.isEmpty)
+}

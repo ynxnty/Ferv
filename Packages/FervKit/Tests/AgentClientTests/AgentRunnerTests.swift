@@ -6,11 +6,14 @@ import Testing
 /// A stand-in for Devin CLI that runs in a real pseudo terminal.
 private struct FakeCLI {
     let directory: URL
-    let client = AgentClient()
+    let client: AgentClient
+    let prompts: URL
 
     init(_ script: String) throws {
         directory = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
             .appending(path: "ferv-runner-tests-\(UUID().uuidString)")
+        prompts = directory.appending(path: "prompts")
+        client = AgentClient(promptDirectory: prompts)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let file = directory.appending(path: "devin")
         try Data("#!/bin/bash\n\(script)\n".utf8).write(to: file)
@@ -170,4 +173,18 @@ private func run(_ process: any TerminalProcess, when trigger: String? = nil, _ 
     ])
     try Data().write(to: cli.directory.appending(path: "broken"))
     #expect(await list() == nil)
+}
+
+@Test(.timeLimit(.minutes(1))) func promptsLeftBehindByACrashAreRemoved() async throws {
+    let cli = try FakeCLI("exit 0")
+    defer { cli.remove() }
+    try FileManager.default.createDirectory(at: cli.prompts, withIntermediateDirectories: true)
+    let (old, recent) = (cli.prompts.appending(path: "old.md"), cli.prompts.appending(path: "recent.md"))
+    for file in [old, recent] { try Data("private".utf8).write(to: file) }
+    try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-90_000)], ofItemAtPath: old.path)
+
+    _ = await run(try cli.start())
+
+    // Another Session may be about to read the recent one.
+    #expect(try FileManager.default.contentsOfDirectory(atPath: cli.prompts.path) == ["recent.md"])
 }

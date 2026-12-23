@@ -19,6 +19,7 @@ struct FervRootView: View {
     @Environment(WorktreeModel.self) private var worktrees
     @Environment(SessionModel.self) private var sessions
     @Environment(BoardModel.self) private var board
+    @Environment(SessionNotifier.self) private var notifier
     @Environment(\.scenePhase) private var scenePhase
     @State private var viewMode = ViewMode.split
     /// Whether the details of the selected item cover the board.
@@ -132,6 +133,11 @@ struct FervRootView: View {
             workItems.language = language
             worktrees.language = language
             board.language = language
+        }
+        .onChange(of: notifier.clicked, initial: true) { _, item in
+            guard let item else { return }
+            notifier.clicked = nil
+            open(item)
         }
         .onChange(of: worktrees.worktrees) {
             repositories.repositories.forEach(sessions.dropMissingWorktrees)
