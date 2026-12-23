@@ -128,6 +128,10 @@ private actor FakeGitHub: GitHub, GitHubEditing {
     func addComment(_ body: String, to id: WorkItemID) async throws { try record("comment #\(id.number) \(body)") }
     func setTask(_ task: MarkdownTask, done: Bool, in id: WorkItemID) async throws { try record("task \(task.text) \(done)") }
 
+    func submitReview(_ review: WorkItemReview, commit: String?, on id: WorkItemID) async throws {
+        try record("\(review) \(commit ?? "")")
+    }
+
     private func record(_ change: String) throws {
         if let changeFailure { throw changeFailure }
         changes.append(change)
@@ -541,4 +545,30 @@ private func makeDetail(number: Int, repository: String = "acme/web", title: Str
     #expect(!model.canChange(id))
     await model.setTask(MarkdownTask(line: 0, text: "a"), done: true, in: id)
     #expect(await fake.changes.isEmpty)
+}
+
+@MainActor
+@Test func reviewsAreOnlySentWhenGitHubWouldAcceptThem() async {
+    let pull = { (author: String) in
+        WorkItemDetail(
+            id: WorkItemID(repository: "acme/web", number: 7), kind: .pullRequest, title: "Fix", state: .open, author: author,
+            createdAt: Date(timeIntervalSince1970: 0), updatedAt: Date(timeIntervalSince1970: 0),
+            commits: [WorkItemCommit(sha: "abc", message: "Fix", author: author, date: Date(timeIntervalSince1970: 0))]
+        )
+    }
+    let fake = FakeGitHub(detailResult: .success(pull("bob")))
+    let model = WorkItemModel(github: fake, cache: InMemoryWorkItemCache())
+    let web = Repository(fullName: "acme/web", localPath: "/tmp/web")
+    model.setActiveRepository(web)
+    await model.sync(repository: web)
+
+    // The fake user is `octocat`.
+    #expect(model.reviewBlocker(for: pull("Octocat")) == "You cannot review your own pull request.")
+    #expect(await !model.submitReview(.approve(comment: ""), on: pull("octocat")))
+    #expect(await !model.submitReview(.requestChanges(comment: " \n"), on: pull("bob")))
+    #expect(await fake.changes.isEmpty)
+
+    #expect(await model.submitReview(.approve(comment: ""), on: pull("bob")))
+    #expect(await model.submitReview(.requestChanges(comment: "Add a test"), on: pull("bob")))
+    #expect(await fake.changes == ["approve(comment: \"\") abc", "requestChanges(comment: \"Add a test\") abc"])
 }

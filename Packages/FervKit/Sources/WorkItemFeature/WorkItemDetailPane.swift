@@ -83,7 +83,10 @@ private struct WorkItemDetailHeader: View {
                     Badge(text: model.translate(item.state.title), variant: item.state.isOpen ? .solid : .secondary)
                 }
                 Spacer(minLength: 0)
-                HStack(spacing: 8) { slots.actions(item) }
+                HStack(spacing: 8) {
+                    slots.actions(item)
+                    if item.kind == .pullRequest, item.state.isOpen { ReviewButton(item: item) }
+                }
             }
             HStack(spacing: 8) {
                 Text(item.author).fontWeight(.medium).foregroundStyle(Palette.textStrong)
