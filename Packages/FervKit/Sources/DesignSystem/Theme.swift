@@ -155,6 +155,8 @@ public struct PrimaryButtonStyle: ButtonStyle {
                 }
             }
                 .font(size.font)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .padding(.horizontal, size.hPadding)
                 .frame(height: size.height)
                 .foregroundStyle(destructive ? Color.white : Palette.onPrimary)
@@ -223,6 +225,8 @@ public struct SecondaryButtonStyle: ButtonStyle {
         StyledButton(configuration: configuration) { hovering, enabled in
             configuration.label
                 .font(size.font)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .padding(.horizontal, size.hPadding)
                 .frame(height: size.height)
                 .foregroundStyle(Palette.textSecondary)

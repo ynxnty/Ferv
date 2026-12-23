@@ -90,8 +90,14 @@ final class PseudoTerminal: TerminalProcess, @unchecked Sendable {
         for _ in 0..<20 where family.isAlive {
             try? await Task.sleep(for: .milliseconds(100))
         }
-        family.send(SIGKILL)
-        ProcessFamily.members(of: pid).send(SIGKILL)
+        // Killing takes effect a little later, and a process can start another one until then. Whoever comes next, such as
+        // the removal of the worktree, relies on all of them being gone.
+        for _ in 0..<100 {
+            let rest = family.union(ProcessFamily.members(of: pid))
+            guard rest.isAlive else { break }
+            rest.send(SIGKILL)
+            try? await Task.sleep(for: .milliseconds(20))
+        }
         await withCheckedContinuation { waiter in
             queue.async { [self] in
                 if exited { waiter.resume() } else { exitWaiters.append(waiter) }

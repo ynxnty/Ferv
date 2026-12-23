@@ -110,23 +110,38 @@ struct DraftComposer: View {
     private var profileFields: some View {
         VStack(alignment: .leading, spacing: 4) {
             SectionLabel(text: model.translate("CLI Profile")).frame(height: 16)
-            HStack(spacing: 6) {
-                TextField(model.translate("Model"), text: Binding(
-                    get: { draft.profile.model },
-                    set: { model in change { $0.model = model } }
-                ))
-                .fieldStyle(mono: true, height: 26)
-                .help(model.translate("Model"))
-                Picker("", selection: Binding(
-                    get: { draft.profile.permissionMode },
-                    set: { mode in change { $0.permissionMode = mode } }
-                )) {
-                    ForEach(PermissionMode.allCases) { Text(model.translate($0.label)).tag($0) }
+            // Next to each other if the permission mode can be read in full, otherwise below each other.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    modelField.frame(minWidth: 110)
+                    permissionPicker.fixedSize()
                 }
-                .labelsHidden()
-                .help(model.translate("Permission Mode"))
+                VStack(alignment: .leading, spacing: 6) {
+                    modelField
+                    permissionPicker
+                }
             }
         }
+    }
+
+    private var modelField: some View {
+        TextField(model.translate("Model"), text: Binding(
+            get: { draft.profile.model },
+            set: { model in change { $0.model = model } }
+        ))
+        .fieldStyle(mono: true, height: 26)
+        .help(model.translate("Model"))
+    }
+
+    private var permissionPicker: some View {
+        Picker("", selection: Binding(
+            get: { draft.profile.permissionMode },
+            set: { mode in change { $0.permissionMode = mode } }
+        )) {
+            ForEach(PermissionMode.allCases) { Text(model.translate($0.label)).tag($0) }
+        }
+        .labelsHidden()
+        .help(model.translate("Permission Mode"))
     }
 
     private func change(_ edit: (inout CLIProfile) -> Void) {

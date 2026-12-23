@@ -26,6 +26,8 @@ struct TerminalPane: View {
         HStack(spacing: 8) {
             Label("\(session.profile.name) · \(session.profile.model)", systemImage: "terminal")
                 .fontWeight(.semibold)
+                .lineLimit(1)
+                .fixedSize()
                 .foregroundStyle(Term.bright)
                 .padding(.horizontal, 8).padding(.vertical, 2)
                 .background(RoundedRectangle(cornerRadius: 4).fill(Term.chip))
@@ -37,6 +39,8 @@ struct TerminalPane: View {
                 SessionStatusDot(status: session.status)
                 Text(model.translate(session.status.title))
             }
+            .lineLimit(1)
+            .fixedSize()
             .foregroundStyle(Term.text)
             if session.isLive {
                 Button(model.translate("End session")) { Task { await session.end() } }
@@ -151,6 +155,8 @@ struct TerminalButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.mono(11, .medium))
+            .lineLimit(1)
+            .fixedSize()
             .foregroundStyle(prominent ? Term.bg : Term.bright)
             .padding(.horizontal, 10).padding(.vertical, 4)
             .background(RoundedRectangle(cornerRadius: 4).fill(prominent ? Term.success : Term.chip))

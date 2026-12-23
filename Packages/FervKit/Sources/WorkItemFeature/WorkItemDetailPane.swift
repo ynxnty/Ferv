@@ -98,18 +98,16 @@ private struct WorkItemDetailHeader: View {
             .frame(minHeight: 24)
             .padding(.bottom, 6)
 
-            HStack(alignment: .top, spacing: 12) {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(item.title).font(.ui(18, .semibold)).foregroundStyle(Palette.text)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                    Badge(text: model.translate(item.state.title), variant: item.state.isOpen ? .solid : .secondary)
+            // The buttons move below the title when there is too little room for both.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 12) {
+                    title.frame(minWidth: 320, alignment: .leading)
+                    Spacer(minLength: 0)
+                    actions
                 }
-                Spacer(minLength: 0)
-                HStack(spacing: 8) {
-                    slots.actions(item)
-                    if item.kind == .pullRequest, item.state.isOpen { ReviewButton(item: item) }
-                    ClosingButtons(item: item)
+                VStack(alignment: .leading, spacing: 10) {
+                    title
+                    actions
                 }
             }
             HStack(spacing: 8) {
@@ -140,6 +138,24 @@ private struct WorkItemDetailHeader: View {
         }
         .padding(.horizontal, 24)
         .padding(.top, 14)
+    }
+
+    private var title: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(item.title).font(.ui(18, .semibold)).foregroundStyle(Palette.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+            Badge(text: model.translate(item.state.title), variant: item.state.isOpen ? .solid : .secondary).fixedSize()
+        }
+    }
+
+    private var actions: some View {
+        HStack(spacing: 8) {
+            slots.actions(item)
+            if item.kind == .pullRequest, item.state.isOpen { ReviewButton(item: item) }
+            ClosingButtons(item: item)
+        }
+        .fixedSize()
     }
 
     private func tab(_ tab: WorkItemDetailTab, _ title: String, icon: String? = nil, count: Int? = nil) -> some View {
