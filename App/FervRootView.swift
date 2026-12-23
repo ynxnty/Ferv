@@ -24,6 +24,7 @@ struct FervRootView: View {
     /// Whether the details of the selected item cover the board.
     @State private var boardDetailOpen = false
     @State private var newItem: NewItemModel?
+    @State private var palette: PaletteModel?
     @State private var settingsOpen = false
     @State private var pullRequest: PullRequestModel?
     @State private var push: PushModel?
@@ -60,7 +61,18 @@ struct FervRootView: View {
             }
             .environment(\.workItemSlots, slots)
         }
+        .overlay {
+            if let palette { PaletteView(model: palette, close: { self.palette = nil }, open: open) }
+        }
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button { palette = palette == nil ? workItems.palette(for: repositories.repositories) : nil } label: {
+                    Image(systemName: "magnifyingglass")
+                }
+                .buttonStyle(IconButtonStyle(bordered: true))
+                .keyboardShortcut("k")
+                .help(model.translate("Search and jump (⌘K)"))
+            }
             ToolbarItem(placement: .primaryAction) {
                 PillSegment(options: [
                     PillOption(ViewMode.split, model.translate("Split List"), icon: "list.bullet.rectangle"),
@@ -161,6 +173,19 @@ struct FervRootView: View {
     private func reconcileWorktrees() async {
         await worktrees.reconcile(with: repositories.repositories)
         repositories.repositories.forEach(sessions.dropMissingWorktrees)
+    }
+
+    private func open(_ destination: PaletteDestination) {
+        switch destination {
+        case .screen(.splitList): viewMode = .split
+        case .screen(.board): viewMode = .board
+        case .screen(.settings): settingsOpen = true
+        case .repository(let repository): repositories.select(repository)
+        case .item(let item, let repository):
+            repositories.select(repository)
+            boardDetailOpen = true
+            Task { await workItems.reveal(item.id, in: repository) }
+        }
     }
 
     private func boardView(_ repository: Repository) -> some View {

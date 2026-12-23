@@ -397,5 +397,7 @@
  "CI is failing: {{checks}}": "CI が失敗しています: {{checks}}",
  "CI is still running.": "CI がまだ実行中です。",
  "Follows from the reviews on GitHub": "GitHub のレビュー状態から決まります",
- "Commented": "コメントのみ"
+ "Commented": "コメントのみ",
+ "Search and jump (⌘K)": "検索して移動(⌘K)",
+ "View": "画面"
 }
