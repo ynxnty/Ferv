@@ -2,79 +2,140 @@ import DesignSystem
 import Domain
 import SwiftUI
 
-/// The selected item's content.
-struct WorkItemDetailPane: View {
+/// The selected item: its header, tabs, and metadata.
+public struct WorkItemDetailPane: View {
     @Environment(WorkItemModel.self) private var model
 
-    var body: some View {
+    public init() {}
+
+    public var body: some View {
         if let detail = model.detail {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack(alignment: .top, spacing: 10) {
-                        Text(detail.title)
-                            .font(.ui(18, .semibold))
-                            .foregroundStyle(Palette.text)
-                        Text(model.translate(stateLabel(detail.state)))
-                            .font(.ui(10, .medium))
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .foregroundStyle(detail.state == .open ? Palette.onPrimary : Palette.textSecondary)
-                            .background(
-                                RoundedRectangle(cornerRadius: 5)
-                                    .fill(detail.state == .open ? Palette.primary : Palette.subtle)
-                            )
-                    }
-                    Text("#\(detail.id.number) · \(detail.author)")
-                        .font(.mono(11))
-                        .foregroundStyle(Palette.textMuted)
-                    if !detail.body.isEmpty {
-                        Text(detail.body)
-                            .font(.ui(13))
-                            .foregroundStyle(Palette.textSecondary)
-                            .lineSpacing(3)
-                            .textSelection(.enabled)
-                    }
-                    if !detail.comments.isEmpty {
-                        Divider()
-                        SectionLabel(text: model.translate("Activity"), size: 11)
-                        ForEach(detail.comments) { comment in
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack(spacing: 6) {
-                                    Text(comment.author).font(.ui(12, .semibold)).foregroundStyle(Palette.textStrong)
-                                    Text(comment.createdAt.formatted(date: .abbreviated, time: .shortened))
-                                        .font(.ui(11))
-                                        .foregroundStyle(Palette.textFaint)
-                                }
-                                Text(comment.body)
-                                    .font(.ui(12))
-                                    .foregroundStyle(Palette.textSecondary)
-                                    .lineSpacing(2)
-                                    .textSelection(.enabled)
-                            }
-                            .padding(12)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .card()
-                        }
-                    }
+            VStack(spacing: 0) {
+                WorkItemDetailHeader(item: detail)
+                Divider()
+                switch model.visibleDetailTab {
+                case .overview: OverviewTab(item: detail)
+                case .commits: CommitsTab(item: detail)
+                case .files: FilesTab(item: detail)
                 }
-                .padding(24)
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .scrollIndicators(.never)
+            .background(Palette.surface)
         } else if model.isLoadingDetail {
             ProgressView()
                 .controlSize(.small)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if model.selectedItemID != nil {
+            message("wifi.slash", model.failureReason ?? model.translate("This item could not be loaded."))
         } else {
-            Text(model.translate("Select an item from the list to inspect details"))
-                .font(.ui(12))
-                .foregroundStyle(Palette.textFaint)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            message("sparkles", model.translate("Select an item from the list to inspect details"))
         }
     }
 
-    private func stateLabel(_ state: WorkItemState) -> String {
-        switch state {
+    private func message(_ icon: String, _ text: String) -> some View {
+        VStack(spacing: 8) {
+            Image(systemName: icon).font(.ui(18))
+            Text(text).font(.ui(12)).multilineTextAlignment(.center)
+        }
+        .foregroundStyle(Palette.textFaint)
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+private struct WorkItemDetailHeader: View {
+    @Environment(WorkItemModel.self) private var model
+    let item: WorkItemDetail
+    @Namespace private var tabs
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Text(item.id.repository).fontWeight(.medium).foregroundStyle(Palette.textSecondary)
+                Text(verbatim: "/")
+                Text(model.translate(item.kind.listTitle))
+                Text(verbatim: "/")
+                if let url = URL(string: item.url) {
+                    Link(destination: url) {
+                        HStack(spacing: 3) {
+                            Text(verbatim: "#\(item.id.number)").font(.mono(12))
+                            Image(systemName: "arrow.up.right").font(.ui(9))
+                        }
+                    }
+                    .foregroundStyle(Palette.textStrong)
+                    .help(model.translate("Open on GitHub"))
+                }
+                Spacer()
+            }
+            .font(.ui(12))
+            .foregroundStyle(Palette.textMuted)
+            .frame(minHeight: 24)
+            .padding(.bottom, 6)
+
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(item.title).font(.ui(18, .semibold)).foregroundStyle(Palette.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                Badge(text: model.translate(item.state.title), variant: item.state.isOpen ? .solid : .secondary)
+            }
+            HStack(spacing: 8) {
+                Text(item.author).fontWeight(.medium).foregroundStyle(Palette.textStrong)
+                Text(model.translate("opened {{time}}", ["time": model.relativeTime(item.createdAt)]))
+                if let source = item.sourceBranch, let target = item.targetBranch {
+                    Text(verbatim: "·")
+                    BranchFlow(source: source, target: target, size: 11)
+                        .foregroundStyle(Palette.textSecondary)
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(RoundedRectangle(cornerRadius: 4).fill(Palette.subtle))
+                        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Palette.border))
+                }
+            }
+            .font(.ui(12)).foregroundStyle(Palette.textMuted)
+            .padding(.top, 6)
+
+            HStack(spacing: 20) {
+                tab(.overview, "Overview", count: item.comments.count)
+                if item.kind == .pullRequest {
+                    tab(.commits, "Commits", icon: "smallcircle.filled.circle", count: item.commits.count)
+                    tab(.files, "Files Changed", icon: "plusminus", count: item.files.count)
+                }
+                Spacer()
+            }
+            .padding(.top, 16)
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 14)
+    }
+
+    private func tab(_ tab: WorkItemDetailTab, _ title: String, icon: String? = nil, count: Int) -> some View {
+        let active = model.visibleDetailTab == tab
+        return Button {
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { model.detailTab = tab }
+        } label: {
+            VStack(spacing: 8) {
+                HStack(spacing: 5) {
+                    if let icon { Image(systemName: icon).font(.ui(11)) }
+                    Text(model.translate(title))
+                    CountPill(count: count)
+                }
+                .font(.ui(12, .medium))
+                .foregroundStyle(active ? Palette.text : Palette.textMuted)
+                ZStack {
+                    Rectangle().fill(.clear).frame(height: 2)
+                    if active {
+                        Rectangle().fill(Palette.text).frame(height: 2).matchedGeometryEffect(id: "tab", in: tabs)
+                    }
+                }
+            }
+            .fixedSize()
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+extension WorkItemState {
+    var title: String {
+        switch self {
         case .open: return "Open"
         case .closed: return "Closed"
         case .merged: return "Merged"

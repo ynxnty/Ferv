@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Whether a work item is an issue or a pull request.
@@ -112,12 +113,28 @@ public struct WorkItemComment: Codable, Equatable, Sendable, Identifiable {
     public let author: String
     public let body: String
     public let createdAt: Date
+    /// The code a review comment refers to, such as `src/auth.ts:12`.
+    public let location: String?
 
-    public init(id: String, author: String, body: String, createdAt: Date) {
+    public init(id: String, author: String, body: String, createdAt: Date, location: String? = nil) {
         self.id = id
         self.author = author
         self.body = body
         self.createdAt = createdAt
+        self.location = location
+    }
+}
+
+/// One CI check on a pull request's head commit.
+public struct WorkItemCheck: Codable, Equatable, Sendable {
+    public let name: String
+    public let status: WorkItemCIStatus
+    public let url: String?
+
+    public init(name: String, status: WorkItemCIStatus, url: String? = nil) {
+        self.name = name
+        self.status = status
+        self.url = url
     }
 }
 
@@ -172,6 +189,12 @@ public struct WorkItemFileDiff: Codable, Equatable, Sendable, Identifiable {
     }
 
     public var id: String { path }
+
+    /// GitHub's page for this file in a pull request.
+    public func url(pullRequestURL: String) -> URL? {
+        let digest = SHA256.hash(data: Data(path.utf8)).map { String(format: "%02x", $0) }.joined()
+        return URL(string: "\(pullRequestURL)/files#diff-\(digest)")
+    }
 }
 
 /// The complete details shown when a work item is opened.
@@ -192,7 +215,7 @@ public struct WorkItemDetail: Codable, Equatable, Sendable, Identifiable {
     public let sourceBranch: String?
     public let targetBranch: String?
     public let url: String
-    public let ciStatus: WorkItemCIStatus
+    public let checks: [WorkItemCheck]
     public let reviewers: [WorkItemReviewer]
     public let commits: [WorkItemCommit]
     public let files: [WorkItemFileDiff]
@@ -214,7 +237,7 @@ public struct WorkItemDetail: Codable, Equatable, Sendable, Identifiable {
         sourceBranch: String? = nil,
         targetBranch: String? = nil,
         url: String = "",
-        ciStatus: WorkItemCIStatus = .none,
+        checks: [WorkItemCheck] = [],
         reviewers: [WorkItemReviewer] = [],
         commits: [WorkItemCommit] = [],
         files: [WorkItemFileDiff] = []
@@ -235,10 +258,18 @@ public struct WorkItemDetail: Codable, Equatable, Sendable, Identifiable {
         self.sourceBranch = sourceBranch
         self.targetBranch = targetBranch
         self.url = url
-        self.ciStatus = ciStatus
+        self.checks = checks
         self.reviewers = reviewers
         self.commits = commits
         self.files = files
+    }
+
+    /// The checks combined: a failure outweighs a running check.
+    public var ciStatus: WorkItemCIStatus {
+        for status in [WorkItemCIStatus.failed, .running, .passed] where checks.contains(where: { $0.status == status }) {
+            return status
+        }
+        return .none
     }
 
     public var summary: WorkItemSummary {

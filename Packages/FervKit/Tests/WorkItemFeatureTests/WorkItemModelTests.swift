@@ -421,3 +421,32 @@ private func makeDetail(number: Int, repository: String = "acme/web", title: Str
     #expect(model.openCount(.pullRequest) == 0)
     #expect(model.relativeTime(Date(timeIntervalSince1970: 100)) == "2 時間前")
 }
+
+@MainActor
+@Test func issuesFallBackToTheOverviewTab() async {
+    let model = WorkItemModel(
+        github: FakeGitHub(detailResult: .success(makeDetail(number: 1))), cache: InMemoryWorkItemCache()
+    )
+    model.setActiveRepository(Repository(fullName: "acme/web", localPath: "/tmp/web"))
+    model.detailTab = .files
+    await model.openItem(WorkItemID(repository: "acme/web", number: 1))
+
+    #expect(model.visibleDetailTab == .overview)
+}
+
+@MainActor
+@Test func followingALinkRevealsTheItemInTheList() async {
+    let cache = InMemoryWorkItemCache()
+    let pull = WorkItemSummary(
+        id: WorkItemID(repository: "acme/web", number: 9), kind: .pullRequest, title: "Fix", state: .merged,
+        author: "bob", updatedAt: Date(timeIntervalSince1970: 0)
+    )
+    cache.saveSummaries([makeSummary(number: 1), pull], for: "acme/web")
+    let model = WorkItemModel(github: FakeGitHub(itemsResult: .failure(.offline)), cache: cache)
+    model.setActiveRepository(Repository(fullName: "acme/web", localPath: "/tmp/web"))
+
+    await model.openLinkedItem(WorkItemReference(repository: "Acme/Web", number: 9))
+
+    #expect(model.selectedItemID == pull.id)
+    #expect(model.filteredItems == [pull])
+}

@@ -13,6 +13,12 @@ public enum WorkItemSyncTrigger: Equatable, Sendable {
     var isAutomatic: Bool { self != .manual }
 }
 
+public enum WorkItemDetailTab: Hashable, Sendable {
+    case overview
+    case commits
+    case files
+}
+
 /// Loads and caches issues and pull requests, keeping them fresh while a repository is displayed.
 @MainActor
 @Observable
@@ -21,6 +27,8 @@ public final class WorkItemModel {
 
     /// What the list shows. The kind also drives the board.
     public var filter = WorkItemFilter()
+    /// The tab chosen last. It is kept while moving between items.
+    public var detailTab = WorkItemDetailTab.overview
 
     public private(set) var activeRepository: Repository?
     public private(set) var summaries: [WorkItemSummary] = []
@@ -66,6 +74,11 @@ public final class WorkItemModel {
 
     /// The items of the active repository that match the current filter.
     public var filteredItems: [WorkItemSummary] { filter.apply(to: summaries) }
+
+    /// Issues have no commits or files, so they fall back to the overview.
+    public var visibleDetailTab: WorkItemDetailTab {
+        detail?.kind == .issue && (detailTab == .commits || detailTab == .files) ? .overview : detailTab
+    }
 
     public func openCount(_ kind: WorkItemKind) -> Int {
         summaries.count { $0.kind == kind && $0.state.isOpen }
@@ -197,6 +210,18 @@ public final class WorkItemModel {
         if let repository = activeRepository,
            repository.id == id.repository.lowercased() {
             await sync(repository: repository, trigger: .itemOpened)
+        }
+    }
+
+    /// Follows a link to another item, showing it in the list as well when it belongs to this repository.
+    public func openLinkedItem(_ reference: WorkItemReference) async {
+        if let item = summaries.first(where: {
+            $0.id.number == reference.number && $0.id.repository.lowercased() == reference.repository.lowercased()
+        }) {
+            filter = WorkItemFilter(kind: item.kind, state: item.state.isOpen ? .open : .closed)
+            await openItem(item.id)
+        } else {
+            await openItem(WorkItemID(repository: reference.repository, number: reference.number))
         }
     }
 
