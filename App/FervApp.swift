@@ -12,6 +12,8 @@ import WorkItemFeature
 @main
 struct FervApp: App {
     @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
+    private let git = GitClient()
+    private let github = GitHubClient()
     @State private var settings: SettingsModel
     @State private var repositories: RepositoryModel
     @State private var workItems: WorkItemModel
@@ -19,8 +21,6 @@ struct FervApp: App {
     @State private var sessions: SessionModel
 
     init() {
-        let github = GitHubClient()
-        let git = GitClient()
         let agent = AgentClient()
         let settings = SettingsModel(
             repository: UserDefaultsSettingsRepository(),
@@ -54,7 +54,7 @@ struct FervApp: App {
     var body: some Scene {
         // One window: a terminal can only be shown in one place at a time.
         Window("Ferv", id: "main") {
-            FervRootView()
+            FervRootView(git: git, github: github)
                 .background(QuitOnClose())
                 .environment(settings)
                 .environment(repositories)

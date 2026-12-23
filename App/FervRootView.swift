@@ -14,6 +14,10 @@ struct FervRootView: View {
     @Environment(SessionModel.self) private var sessions
     @Environment(\.scenePhase) private var scenePhase
     @State private var settingsOpen = false
+    @State private var pullRequest: PullRequestModel?
+
+    let git: any GitPublishing
+    let github: any GitHubPullRequests
 
     var body: some View {
         @Bindable var worktrees = worktrees
@@ -59,6 +63,12 @@ struct FervRootView: View {
             SettingsSheet()
                 .environment(model)
                 .preferredColorScheme(model.colorScheme)
+        }
+        .sheet(item: $pullRequest) { pullRequest in
+            PullRequestSheet(model: pullRequest) { id in
+                Task { await workItems.showChanged(id, in: pullRequest.repository) }
+            }
+            .preferredColorScheme(model.colorScheme)
         }
         .sheet(item: $worktrees.pendingRemoval) { pending in
             RemoveWorktreeDialog(pending: pending)
@@ -106,11 +116,15 @@ struct FervRootView: View {
         guard let repository = repositories.repository(named: id.repository) else { return }
         repositories.select(repository)
         workItems.detailTab = .session
+        sessions.showSession(true, for: id)
         Task { await workItems.reveal(id, in: repository) }
     }
 
     private var slots: WorkItemSlots {
         var slots = WorkItemSlots()
+        slots.assignedAgent = { id in
+            sessions.records[id].map { record in AnyView(AssignedAgentView(record: record) { open(id) }) }
+        }
         slots.status = { AnyView(SessionStatusLabel(item: $0)) }
         slots.metadata = { item in
             guard let repository = repositories.repository(named: item.id.repository) else { return AnyView(EmptyView()) }
@@ -120,10 +134,20 @@ struct FervRootView: View {
             guard item.kind == .issue, let repository = repositories.repository(named: item.id.repository) else {
                 return AnyView(EmptyView())
             }
-            return AnyView(AssignButton(item: item, repository: repository) {
-                settingsOpen = true
-            } onAssign: {
-                workItems.detailTab = .session
+            return AnyView(HStack(spacing: 8) {
+                if item.state.isOpen, let record = sessions.records[item.id] {
+                    CreatePullRequestButton(record: record, isOffline: workItems.isOffline) { record in
+                        pullRequest = PullRequestModel(
+                            record: record, issueTitle: item.title, repository: repository,
+                            language: model.settings.language, git: git, github: github
+                        )
+                    }
+                }
+                AssignButton(item: item, repository: repository) {
+                    settingsOpen = true
+                } onAssign: {
+                    workItems.detailTab = .session
+                }
             })
         }
         slots.session = { item in

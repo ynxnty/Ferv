@@ -15,8 +15,10 @@ public final class LiveSession: Identifiable {
 
     public private(set) var status = SessionStatus.unknown
     public private(set) var exit: TerminalExit?
-    /// Whether Return still selects "Allow" in the CLI's approval screen.
+    /// Whether an approval request is open and the user has not touched the terminal since it appeared.
     public private(set) var canApprove = false
+    /// Whether an approval request is open that has not been answered with a button.
+    public private(set) var canDeny = false
     public private(set) var isEnding = false
 
     let screen = TerminalScreen()
@@ -58,9 +60,10 @@ public final class LiveSession: Identifiable {
     }
 
     public func answer(_ approval: AgentApproval) {
-        guard status == .waitingForApproval, approval == .deny || canApprove else { return }
+        guard approval == .approve ? canApprove : canDeny else { return }
         // Another click must not reach whatever the CLI shows next.
         canApprove = false
+        canDeny = false
         process.send(agent.keys(for: approval))
     }
 
@@ -81,7 +84,7 @@ public final class LiveSession: Identifiable {
 
     /// Text typed into the terminal, and the emulator's own reports.
     private func receiveInput(_ input: Data) {
-        // Moving the selection could turn Return into "Bypass mode".
+        // The approving key acts on the current selection, which typing may have moved to another choice.
         if canApprove, !TerminalReport.isReport(input) { canApprove = false }
         process.send(input)
     }
@@ -93,10 +96,12 @@ public final class LiveSession: Identifiable {
             for signal in signals.read(data) {
                 setStatus(status.applying(signal))
                 canApprove = status == .waitingForApproval
+                canDeny = canApprove
             }
         case .exit(let exit):
             self.exit = exit
             canApprove = false
+            canDeny = false
             setStatus(.stopped)
         }
     }

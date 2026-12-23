@@ -41,18 +41,19 @@ struct SessionStatusDot: View {
 public struct SessionStatusLabel: View {
     @Environment(SessionModel.self) private var model
     private let item: WorkItemID
-    private let showsText: Bool
 
-    public init(item: WorkItemID, showsText: Bool = false) {
+    public init(item: WorkItemID) {
         self.item = item
-        self.showsText = showsText
     }
 
     public var body: some View {
         if let status = model.status(of: item) {
             HStack(spacing: 5) {
                 SessionStatusDot(status: status)
-                if showsText { Text(model.translate(status.title)).font(.ui(10, .medium)) }
+                // Both kinds of waiting need the user, but for different reasons.
+                if status == .waitingForApproval || status == .waitingForAnswer {
+                    Text(model.translate(status.title)).font(.ui(10, .medium)).foregroundStyle(Palette.danger).lineLimit(1)
+                }
             }
             .help(model.translate(status.title))
         } else if model.drafts[item] != nil {

@@ -23,10 +23,13 @@ public struct UnsavedWork: Equatable, Sendable {
     public let uncommittedFiles: [String]
     /// Summaries of commits that are on no remote branch.
     public let unpushedCommits: [String]
+    /// Whether HEAD is detached and some of these commits are on no local branch either.
+    public let hasCommitsOutsideBranches: Bool
 
-    public init(uncommittedFiles: [String] = [], unpushedCommits: [String] = []) {
+    public init(uncommittedFiles: [String] = [], unpushedCommits: [String] = [], hasCommitsOutsideBranches: Bool = false) {
         self.uncommittedFiles = uncommittedFiles
         self.unpushedCommits = unpushedCommits
+        self.hasCommitsOutsideBranches = hasCommitsOutsideBranches
     }
 
     public var isEmpty: Bool { uncommittedFiles.isEmpty && unpushedCommits.isEmpty }

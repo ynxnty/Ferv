@@ -45,7 +45,11 @@ final class FakeAgent: AgentRunner, @unchecked Sendable {
     private(set) var launches: [AgentLaunch] = []
     private(set) var processes: [FakeProcess] = []
 
-    func locateExecutable(preferredPath: String?) async -> String? { executable }
+    private(set) var requestedPaths: [String?] = []
+    func locateExecutable(preferredPath: String?) async -> String? {
+        requestedPaths.append(preferredPath)
+        return executable
+    }
     func start(_ launch: AgentLaunch) throws -> any TerminalProcess {
         if let failure { throw failure }
         launches.append(launch)
@@ -85,7 +89,7 @@ struct RunFixture {
     ) -> SessionModel {
         SessionModel(
             settings: Settings(), worktrees: worktrees, git: git, agent: agent, draftStore: InMemoryDraftStore(),
-            recordStore: records
+            recordStore: records, conversationPollInterval: .milliseconds(20)
         )
     }
 
@@ -156,7 +160,9 @@ func eventually(_ condition: @MainActor () -> Bool) async {
 
     session.answer(.approve)
     session.answer(.approve)
+    session.answer(.deny)
     #expect(process.sent.filter { $0 == Data("\r".utf8) }.count == 1)
+    #expect(!process.sent.contains(Data([0x1B])))
 
     process.print("<working>")
     process.print("<approval>")
@@ -202,6 +208,9 @@ func eventually(_ condition: @MainActor () -> Bool) async {
 
     await fixture.model.openDraft(for: makeIssue(), in: web)
     #expect(fixture.model.drafts[item]?.reusedWorktreePath == old.worktree.path)
+    #expect(!fixture.model.sessionsInFront.contains(item))
+    fixture.model.showSession(true, for: item)
+    #expect(fixture.model.drafts[item] != nil)
     fixture.model.discardDraft(item)
     #expect(fixture.model.sessions[item]?.id == old.id)
     #expect(!oldProcess.terminated)
@@ -223,10 +232,13 @@ func eventually(_ condition: @MainActor () -> Bool) async {
     #expect(fixture.model.launchFailures[item] == "Devin CLI was not found. Check its path in Settings.")
     #expect(fixture.worktrees.worktrees.isEmpty)
 
+    // Correcting the settings is enough; the draft does not have to be made again.
+    fixture.model.settings.cliProfile.binary = "/opt/devin"
     fixture.agent.executable = "/bin/devin"
     fixture.agent.failure = .failed("posix_spawn failed")
     await fixture.model.run(item, in: web)
     #expect(fixture.model.launchFailures[item] == "posix_spawn failed")
+    #expect(fixture.agent.requestedPaths == ["devin", "/opt/devin"])
     #expect(fixture.model.sessions.isEmpty)
 
     fixture.agent.failure = nil
@@ -234,4 +246,22 @@ func eventually(_ condition: @MainActor () -> Bool) async {
     #expect(fixture.model.sessions[item] != nil)
     #expect(fixture.model.launchFailures[item] == nil)
     #expect(fixture.worktrees.worktrees.count == 1)
+}
+
+@MainActor
+@Test func aWorktreeIsNotRemovedAndUsedAtTheSameTime() async throws {
+    let fixture = RunFixture()
+    let (session, process) = try await fixture.run()
+    await fixture.git.set(unsaved: UnsavedWork(uncommittedFiles: ["a"]), at: session.worktree.path)
+    await fixture.worktrees.requestRemoval(of: session.worktree, in: web)
+    #expect(fixture.worktrees.pendingRemoval == nil)
+
+    process.exit(.code(0))
+    await eventually { !session.isLive }
+    await fixture.worktrees.requestRemoval(of: session.worktree, in: web)
+    #expect(fixture.worktrees.pendingRemoval != nil)
+    await fixture.model.openDraft(for: makeIssue(), in: web)
+    await fixture.model.run(item, in: web)
+    #expect(fixture.model.launchFailures[item] == "The worktree is being removed.")
+    #expect(fixture.agent.launches.count == 1)
 }

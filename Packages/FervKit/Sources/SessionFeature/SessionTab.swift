@@ -18,7 +18,26 @@ public struct SessionTab: View {
     public var body: some View {
         Group {
             if item.state.isOpen, let draft = model.drafts[item.id] {
-                DraftComposer(draft: draft, repository: repository, openSettings: openSettings)
+                if let session = model.sessions[item.id], session.isLive {
+                    VStack(spacing: 10) {
+                        PillSegment(
+                            options: [
+                                PillOption(false, model.translate("New draft")), PillOption(true, model.translate("Running session")),
+                            ],
+                            selection: Binding(
+                                get: { model.sessionsInFront.contains(item.id) },
+                                set: { model.showSession($0, for: item.id) }
+                            )
+                        )
+                        if model.sessionsInFront.contains(item.id) {
+                            TerminalPane(session: session)
+                        } else {
+                            DraftComposer(draft: draft, repository: repository, openSettings: openSettings)
+                        }
+                    }
+                } else {
+                    DraftComposer(draft: draft, repository: repository, openSettings: openSettings)
+                }
             } else if let session = model.sessions[item.id] {
                 TerminalPane(session: session)
             } else if let record = model.records[item.id] {

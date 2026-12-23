@@ -29,8 +29,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.alertStyle = .warning
         alert.messageText = sessions.translate("Quit Ferv and end its sessions?")
         alert.informativeText = sessions.translate(
-            "{{count}} sessions are still active. You can resume their conversations the next time you open Ferv.",
-            ["count": max(sessions.liveSessions.count, 1)]
+            "{{count}} sessions are still working. You can resume their conversations the next time you open Ferv.",
+            ["count": sessions.unfinishedCount]
         )
         alert.addButton(withTitle: sessions.translate("End sessions and quit"))
         alert.addButton(withTitle: sessions.translate("Cancel")).keyEquivalent = "\u{1B}"

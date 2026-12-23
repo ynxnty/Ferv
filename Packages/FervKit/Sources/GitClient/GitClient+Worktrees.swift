@@ -40,9 +40,11 @@ extension GitClient: GitWorktrees {
     public func unsavedWork(inWorktree path: String) async throws -> UnsavedWork {
         let files = try await uncommittedFiles(at: path)
         let commits = try await output(["log", "--format=%h %s", "HEAD", "--not", "--remotes"], at: path)
+        let orphans = try await output(["rev-list", "--max-count=1", "HEAD", "--not", "--branches", "--remotes"], at: path)
         return UnsavedWork(
             uncommittedFiles: files,
-            unpushedCommits: commits.split(separator: "\n").map(String.init)
+            unpushedCommits: commits.split(separator: "\n").map(String.init),
+            hasCommitsOutsideBranches: !orphans.isEmpty
         )
     }
 
@@ -110,13 +112,16 @@ extension GitClient: GitWorktrees {
     private func excludeWorktreeFolder(at root: String) async throws {
         let relative = try await output(["rev-parse", "--git-path", "info/exclude"], at: root)
         let file = URL(fileURLWithPath: relative.trimmingCharacters(in: .newlines), relativeTo: URL(fileURLWithPath: root, isDirectory: true))
-        var content = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
-        let entry = ".worktrees/"
-        guard !content.components(separatedBy: .newlines).contains(entry) else { return }
-        if !content.isEmpty, !content.hasSuffix("\n") { content += "\n" }
         do {
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try (content + entry + "\n").write(to: file, atomically: true, encoding: .utf8)
+            // Handled as bytes: the user's own entries may use any encoding.
+            var content = FileManager.default.fileExists(atPath: file.path) ? try Data(contentsOf: file) : Data()
+            let entry = Data(".worktrees/".utf8)
+            let newline = UInt8(ascii: "\n")
+            guard !content.split(separator: newline).contains(where: { $0 == entry }) else { return }
+            if let last = content.last, last != newline { content.append(newline) }
+            content.append(entry + [newline])
+            try content.write(to: file, options: .atomic)
         } catch {
             throw GitError.failed(error.localizedDescription)
         }

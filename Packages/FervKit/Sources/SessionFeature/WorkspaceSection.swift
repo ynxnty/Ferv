@@ -35,14 +35,6 @@ public struct WorkspaceSection: View {
                 .help(worktree.path)
             Label(worktree.branch, systemImage: "arrow.triangle.branch")
                 .font(.mono(10)).foregroundStyle(Palette.textMuted).lineLimit(1)
-            if let record = sessions.records[worktree.itemID], record.worktree.path == worktree.path,
-               let status = sessions.status(of: worktree.itemID) {
-                HStack(spacing: 5) {
-                    SessionStatusDot(status: status)
-                    Text(verbatim: "\(record.profile.name) · \(record.profile.model)")
-                }
-                .font(.mono(10)).foregroundStyle(Palette.textMuted)
-            }
             if let failure = model.removalFailures[worktree.path] {
                 Text(failure).font(.ui(11)).foregroundStyle(Palette.danger)
                     .fixedSize(horizontal: false, vertical: true)
@@ -63,6 +55,34 @@ public struct WorkspaceSection: View {
     }
 }
 
+/// The agent of an item's Session, shown with the item's Assignees.
+public struct AssignedAgentView: View {
+    @Environment(SessionModel.self) private var model
+    private let record: SessionRecord
+    private let open: () -> Void
+
+    public init(record: SessionRecord, open: @escaping () -> Void) {
+        self.record = record
+        self.open = open
+    }
+
+    public var body: some View {
+        Button(action: open) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Label(record.profile.name, systemImage: "terminal").font(.ui(12, .medium)).foregroundStyle(Palette.textStrong)
+                    Spacer()
+                    if let status = model.status(of: record.itemID) { SessionStatusDot(status: status) }
+                }
+                Text(record.profile.model).font(.mono(10)).foregroundStyle(Palette.textMuted)
+            }
+            .padding(8)
+            .card(radius: 6, fill: Palette.surfaceRaised)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 /// Shows what would be lost before a worktree is removed.
 public struct RemoveWorktreeDialog: View {
     @Environment(WorktreeModel.self) private var model
@@ -80,7 +100,9 @@ public struct RemoveWorktreeDialog: View {
             tone: .danger,
             title: model.translate("Remove this worktree?"),
             message: model.translate(
-                work.uncommittedFiles.isEmpty
+                work.hasCommitsOutsideBranches
+                    ? "Some of these commits are on no branch and will be lost. Create a branch in the worktree to keep them."
+                    : work.uncommittedFiles.isEmpty
                     ? "The branch {{branch}} is kept, but its commits exist only on this Mac."
                     : "The branch {{branch}} is kept, but uncommitted changes will be lost.",
                 ["branch": pending.worktree.branch]
