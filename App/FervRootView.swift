@@ -156,6 +156,12 @@ struct FervRootView: View {
             if let repository = workItems.activeRepository, workItems.lastSyncedAt != nil {
                 repositories.openCounts[repository.id] = items.count { $0.state.isOpen }
             }
+            // The list can lag behind GitHub, so a difference is only a reason to ask.
+            let states = Dictionary(items.map { ($0.id, $0.state) }, uniquingKeysWith: { first, _ in first })
+            let changed = sessions.liveSessions.filter { session in
+                states[session.itemID].map { $0.isOpen != session.itemState.isOpen } ?? false
+            }
+            Task { await checkItems(of: changed) }
         }
         .onChange(of: worktrees.worktrees) {
             repositories.repositories.forEach(sessions.dropMissingWorktrees)
@@ -169,6 +175,13 @@ struct FervRootView: View {
         .task {
             await reconcileWorktrees()
         }
+        .task {
+            // The regular sync only covers the repository on screen, but Sessions run in all of them.
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60))
+                await checkItems(of: sessions.liveSessions)
+            }
+        }
         .task(id: repositories.selectedRepositoryID) {
             let repository = repositories.selectedRepository
             workItems.setActiveRepository(repository)
@@ -180,7 +193,14 @@ struct FervRootView: View {
             guard phase == .active, let repository = repositories.selectedRepository else { return }
             Task { await workItems.sync(repository: repository, trigger: .appBecameActive) }
             Task { await reconcileWorktrees() }
+            Task { await checkItems(of: sessions.liveSessions) }
         }
+    }
+
+    /// Ends Sessions whose item was closed outside Ferv, for example by the agent (SESS-16).
+    private func checkItems(of live: [LiveSession]) async {
+        guard !live.isEmpty else { return }
+        sessions.updateItemStates(await workItems.states(of: live.map(\.itemID)))
     }
 
     /// GitHub has accepted the merge or close. Only now local work is cleaned up.

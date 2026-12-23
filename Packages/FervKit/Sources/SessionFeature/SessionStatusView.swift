@@ -17,6 +17,14 @@ extension SessionStatus {
     }
 }
 
+extension WorkItemState {
+    /// English source string for an item that is not open, translated by the UI.
+    func closedTitle(for kind: WorkItemKind) -> String {
+        if self == .merged { return "Pull request is merged" }
+        return kind == .pullRequest ? "Pull request is closed" : "Issue is closed"
+    }
+}
+
 /// A coloured dot for the state of a Session.
 struct SessionStatusDot: View {
     let status: SessionStatus
@@ -97,6 +105,12 @@ public struct SessionSidebarSection: View {
             HStack(spacing: 6) {
                 SessionStatusDot(status: session.status)
                 Text(verbatim: "#\(session.itemID.number)").font(.mono(12, .medium)).foregroundStyle(Palette.textStrong)
+                if !session.itemState.isOpen {
+                    Text(model.translate(session.itemState == .merged ? "Merged" : "Closed"))
+                        .font(.ui(10, .medium)).foregroundStyle(Palette.textMuted).lineLimit(1)
+                        .padding(.horizontal, 5).padding(.vertical, 1)
+                        .background(RoundedRectangle(cornerRadius: 4).fill(Palette.surfaceMuted))
+                }
                 Spacer()
                 Text(model.translate(session.status.title)).font(.ui(10)).foregroundStyle(Palette.textMuted).lineLimit(1)
             }

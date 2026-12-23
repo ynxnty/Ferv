@@ -66,4 +66,16 @@ extension GitHubClient: GitHubClosing {
             "repos/\(id.repository)/issues/\(id.number)", "--method", "PATCH", "--raw-field", "state=\(isOpen ? "open" : "closed")",
         ])
     }
+
+    private struct StateDTO: Decodable {
+        struct PullRequest: Decodable { let mergedAt: Date? }
+        let state: String
+        let pullRequest: PullRequest?
+    }
+
+    public func state(of id: WorkItemID) async throws -> WorkItemState {
+        let item = try await fetchJSON(StateDTO.self, path: "repos/\(id.repository)/issues/\(id.number)")
+        if item.pullRequest?.mergedAt != nil { return .merged }
+        return item.state == "open" ? .open : .closed
+    }
 }

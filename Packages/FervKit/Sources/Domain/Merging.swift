@@ -35,6 +35,8 @@ public protocol GitHubClosing: Sendable {
     /// - Parameter commit: The latest commit the user has seen. Newer commits make the merge fail.
     func merge(_ id: WorkItemID, method: MergeMethod, commit: String?) async throws
     func setOpen(_ isOpen: Bool, _ id: WorkItemID) async throws
+    /// Only the state, which takes a single request.
+    func state(of id: WorkItemID) async throws -> WorkItemState
 }
 
 /// Remembers the merge method chosen last in each repository.

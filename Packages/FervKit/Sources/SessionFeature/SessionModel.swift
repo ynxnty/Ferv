@@ -280,7 +280,8 @@ public final class SessionModel {
             let known = await agent.conversations(in: worktree.path, executablePath: executable)
             try launch(
                 SessionRecord(itemID: id, kind: draft.kind, profile: profile, worktree: worktree, startedAt: Date()),
-                start: .prompt(draft.prompt), executable: executable, knownConversations: known.map { Set($0.map(\.id)) }
+                start: .prompt(draft.prompt), itemState: .open, executable: executable,
+                knownConversations: known.map { Set($0.map(\.id)) }
             )
             drafts[id] = nil
             sessionsInFront.remove(id)
@@ -291,14 +292,15 @@ public final class SessionModel {
     }
 
     private func launch(
-        _ record: SessionRecord, start: AgentLaunch.Start, executable: String, knownConversations: Set<String>?
+        _ record: SessionRecord, start: AgentLaunch.Start, itemState: WorkItemState, executable: String,
+        knownConversations: Set<String>?
     ) throws {
         guard !isQuitting, !abandonedLaunches.contains(record.itemID) else { throw CancellationError() }
         let process = try agent.start(AgentLaunch(
             profile: record.profile, executablePath: executable, start: start, directory: record.worktree.path,
             size: TerminalSize(columns: 110, rows: 40)
         ))
-        let session = LiveSession(record: record, process: process, agent: agent)
+        let session = LiveSession(record: record, itemState: itemState, process: process, agent: agent)
         sessions[record.itemID] = session
         records[record.itemID] = record
         saveRecords()
@@ -315,6 +317,9 @@ public final class SessionModel {
             // The user can start another conversation in the terminal, so the ID is checked again at the end of each turn.
             guard let self, self.records[record.itemID]?.conversationID == nil || [.completed, .stopped].contains(status) else { return }
             Task { await find() }
+        }
+        session.observeStatus { [weak self, weak session] _ in
+            if let self, let session { self.endIfDue(session) }
         }
         // Without state signals there are no status changes to wait for.
         Task { [weak self, weak session] in
@@ -333,6 +338,8 @@ public final class SessionModel {
         case .waitingForApproval: text = translate("The agent is waiting for your approval.")
         case .waitingForAnswer: text = translate("The agent has a question.")
         case .completed: text = translate("The agent has finished.")
+        // The user has not seen yet that the agent finished before its Session ended.
+        case .stopped where session.endedWithItem: return
         case .unknown, .running, .ready, .stopped: return notifier.withdraw(session.itemID)
         }
         // An earlier notification no longer describes the Session, whether or not a new one follows.
@@ -360,7 +367,8 @@ public final class SessionModel {
     }
 
     /// Continues the conversation of a stopped Session.
-    public func resume(_ id: WorkItemID) async {
+    /// - Parameter itemState: The state the user saw. Resuming on a closed item is deliberate, so that Session keeps running.
+    public func resume(_ id: WorkItemID, itemState: WorkItemState = .open) async {
         guard let record = records[id], sessions[id]?.isLive != true, launching.insert(id).inserted else { return }
         defer { launching.remove(id) }
         launchFailures[id] = nil
@@ -386,7 +394,10 @@ public final class SessionModel {
                 conversationID: conversationID
             )
             let known = Set(conversations.map(\.id)).subtracting([conversationID])
-            try launch(resumed, start: .resume(conversationID: conversationID), executable: executable, knownConversations: known)
+            try launch(
+                resumed, start: .resume(conversationID: conversationID), itemState: itemState, executable: executable,
+                knownConversations: known
+            )
         } catch {
             launchFailures[id] = message(for: error)
         }
@@ -452,6 +463,24 @@ public final class SessionModel {
         if let worktree { await worktrees.requestRemoval(of: worktree, in: repository) }
     }
 
+    /// Takes over the states of items on GitHub. The Session of an item that was closed there ends without interrupting work.
+    public func updateItemStates(_ states: [WorkItemID: WorkItemState]) {
+        for session in liveSessions {
+            guard let state = states[session.itemID] else { continue }
+            session.updateItemState(state)
+            endIfDue(session)
+        }
+    }
+
+    private func endIfDue(_ session: LiveSession) {
+        guard session.isDueToEnd else { return }
+        Task {
+            await findConversationBeforeEnding(session)
+            // Checks again whether it is due: the user may have given the agent more work in the meantime.
+            await session.endWithItem()
+        }
+    }
+
     // MARK: - Quitting
 
     /// Whether quitting now could interrupt work.
@@ -468,16 +497,15 @@ public final class SessionModel {
         await withTaskGroup(of: Void.self) { group in
             for session in liveSessions {
                 group.addTask {
-                    // After quitting it would be too late to find out which conversation to resume.
-                    // A CLI that does not answer must not keep Ferv from quitting, though.
-                    await self.findConversationBeforeQuitting(session)
+                    await self.findConversationBeforeEnding(session)
                     await session.end()
                 }
             }
         }
     }
 
-    private func findConversationBeforeQuitting(_ session: LiveSession) async {
+    /// Finds out which conversation to resume later, but does not wait long for a CLI that does not answer.
+    private func findConversationBeforeEnding(_ session: LiveSession) async {
         guard let find = conversationLookups[session.id] else { return }
         let (finished, finish) = AsyncStream.makeStream(of: Void.self)
         Task {

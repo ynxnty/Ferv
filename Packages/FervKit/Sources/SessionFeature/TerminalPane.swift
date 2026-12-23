@@ -6,10 +6,12 @@ import SwiftUI
 struct TerminalPane: View {
     @Environment(SessionModel.self) private var model
     let session: LiveSession
+    let itemState: WorkItemState
 
     var body: some View {
         VStack(spacing: 0) {
             statusBar
+            if session.endsWhenIdle, session.isLive { closedBar }
             TerminalScreenView(screen: session.screen)
                 .id(session.id)
                 .padding(8)
@@ -54,6 +56,23 @@ struct TerminalPane: View {
         .overlay(alignment: .bottom) { Rectangle().fill(Term.border).frame(height: 1) }
     }
 
+    private var closedBar: some View {
+        HStack(spacing: 8) {
+            Text(model.translate(session.itemState.closedTitle(for: session.kind))).fontWeight(.semibold).foregroundStyle(Term.bright)
+            Text(model.translate(
+                session.status == .running || !session.isBusy
+                    ? "The session ends when the agent has finished."
+                    : "Respond to the agent, or end the session."
+            ))
+            .foregroundStyle(Term.text)
+            Spacer()
+        }
+        .font(.mono(11))
+        .padding(.horizontal, 14).padding(.vertical, 8)
+        .background(Term.bar)
+        .overlay(alignment: .bottom) { Rectangle().fill(Term.border).frame(height: 1) }
+    }
+
     private var approvalBar: some View {
         HStack {
             Text(model.translate(
@@ -80,7 +99,7 @@ struct TerminalPane: View {
             Image(systemName: session.failed ? "exclamationmark.triangle.fill" : "stop.circle")
             Text(model.launchFailures[session.itemID] ?? stoppedReason)
             Spacer()
-            ResumeButton(item: session.itemID)
+            ResumeButton(item: session.itemID, itemState: itemState)
         }
         .font(.mono(11))
         .foregroundStyle(session.failed ? Term.error : Term.text)
@@ -90,6 +109,7 @@ struct TerminalPane: View {
     }
 
     private var stoppedReason: String {
+        if session.endedWithItem { return model.translate("Session ended because its issue or pull request was closed.") }
         guard session.failed, let exit = session.exit else { return model.translate("Session ended.") }
         switch exit {
         case .code(127), .code(126):
@@ -106,9 +126,10 @@ struct TerminalPane: View {
 struct ResumeButton: View {
     @Environment(SessionModel.self) private var model
     let item: WorkItemID
+    let itemState: WorkItemState
 
     var body: some View {
-        Button { Task { await model.resume(item) } } label: {
+        Button { Task { await model.resume(item, itemState: itemState) } } label: {
             HStack(spacing: 5) {
                 if model.launching.contains(item) { ProgressView().controlSize(.mini) }
                 Text(model.translate("Resume conversation"))
@@ -123,6 +144,7 @@ struct ResumeButton: View {
 struct StoppedSessionView: View {
     @Environment(SessionModel.self) private var model
     let record: SessionRecord
+    let itemState: WorkItemState
 
     var body: some View {
         VStack(spacing: 14) {
@@ -135,7 +157,7 @@ struct StoppedSessionView: View {
                 Label(record.worktree.branch, systemImage: "arrow.triangle.branch")
             }
             .font(.mono(11)).foregroundStyle(Term.text)
-            ResumeButton(item: record.itemID)
+            ResumeButton(item: record.itemID, itemState: itemState)
             if let failure = model.launchFailures[record.itemID] {
                 Text(failure).font(.ui(12)).foregroundStyle(Term.error).multilineTextAlignment(.center)
             }
