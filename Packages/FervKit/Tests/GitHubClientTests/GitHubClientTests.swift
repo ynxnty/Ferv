@@ -636,3 +636,17 @@ private func recordedArguments(_ log: URL) throws -> [String] {
     try await client.setTask(MarkdownTask(line: 1, text: "test"), done: false, in: id)
     #expect(try recordedArguments(log).filter { $0 == "PATCH" }.count == writes)
 }
+
+@Test func submitsReviews() async throws {
+    let root = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (client, log) = try makeRecordingClient(directory: root, status: "200 OK", body: "{}")
+    let id = WorkItemID(repository: "acme/web", number: 7)
+
+    try await client.submitReview(.approve(comment: ""), commit: "abc", on: id)
+    try await client.submitReview(.requestChanges(comment: "Add a test"), commit: nil, on: id)
+
+    let start = ["api", "-i", "repos/acme/web/pulls/7/reviews", "--method", "POST", "--raw-field"]
+    #expect(try recordedArguments(log) == start + ["event=APPROVE", "--raw-field", "commit_id=abc"]
+        + start + ["event=REQUEST_CHANGES", "--raw-field", "body=Add a test"])
+}

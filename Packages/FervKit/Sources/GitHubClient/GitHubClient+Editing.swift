@@ -12,6 +12,18 @@ extension GitHubClient: GitHubEditing {
         ])
     }
 
+    public func submitReview(_ review: WorkItemReview, commit: String?, on id: WorkItemID) async throws {
+        let (event, comment): (String, String)
+        switch review {
+        case .approve(let text): (event, comment) = ("APPROVE", text)
+        case .requestChanges(let text): (event, comment) = ("REQUEST_CHANGES", text)
+        }
+        var arguments = ["repos/\(id.repository)/pulls/\(id.number)/reviews", "--method", "POST", "--raw-field", "event=\(event)"]
+        if !comment.isEmpty { arguments += ["--raw-field", "body=\(comment)"] }
+        if let commit { arguments += ["--raw-field", "commit_id=\(commit)"] }
+        _ = try await api(arguments)
+    }
+
     public func setTask(_ task: MarkdownTask, done: Bool, in id: WorkItemID) async throws {
         let path = "repos/\(id.repository)/issues/\(id.number)"
         let latest = try await fetchJSON(BodyDTO.self, path: path).body ?? ""

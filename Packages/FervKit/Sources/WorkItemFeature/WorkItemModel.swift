@@ -41,6 +41,8 @@ public final class WorkItemModel {
     public private(set) var syncFailure: WorkItemSyncFailure?
     public private(set) var rateLimitedUntil: Date?
 
+    /// The login of the user, once known.
+    public private(set) var viewer: String?
     /// Comments being written, by item. They stay until they were posted.
     public var commentDrafts: [WorkItemID: String] = [:]
     /// Items with a change that is being sent to GitHub.
@@ -163,6 +165,7 @@ public final class WorkItemModel {
             if activeRepository?.id == repositoryID { isSyncing = false }
         }
 
+        if viewer == nil, case .connected(let username) = await github.connection() { viewer = username }
         do {
             let items = try await github.fetchWorkItems(in: repository.fullName)
             cache.saveSummaries(items, for: repository.fullName)
@@ -285,6 +288,26 @@ public final class WorkItemModel {
         let posted = await change(id) { try await self.github.addComment(body, to: id) }
         // Text written while the comment was being sent belongs to the next one.
         if posted, commentDrafts[id]?.trimmingCharacters(in: .whitespacesAndNewlines) == body { commentDrafts[id] = nil }
+    }
+
+    /// Why the user cannot review a pull request, or nil if they can.
+    public func reviewBlocker(for item: WorkItemDetail) -> String? {
+        if isOffline { return translate("Not available offline.") }
+        // GitHub logins are not case-sensitive.
+        if let viewer, viewer.lowercased() == item.author.lowercased() {
+            return translate("You cannot review your own pull request.")
+        }
+        return nil
+    }
+
+    /// Returns whether the review was sent. Requesting changes needs a comment.
+    public func submitReview(_ review: WorkItemReview, on item: WorkItemDetail) async -> Bool {
+        guard item.kind == .pullRequest, item.state.isOpen, reviewBlocker(for: item) == nil else { return false }
+        if case .requestChanges(let comment) = review, comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return false }
+        // The verdict applies to what was on screen, not to commits that arrived in the meantime.
+        return await change(item.id) {
+            try await self.github.submitReview(review, commit: item.commits.last?.sha, on: item.id)
+        }
     }
 
     public func setTask(_ task: MarkdownTask, done: Bool, in id: WorkItemID) async {
