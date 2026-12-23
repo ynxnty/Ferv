@@ -35,10 +35,11 @@ public struct WorkspaceSection: View {
                 .help(worktree.path)
             Label(worktree.branch, systemImage: "arrow.triangle.branch")
                 .font(.mono(10)).foregroundStyle(Palette.textMuted).lineLimit(1)
-            if let session = sessions.sessions[worktree.itemID], session.worktree.path == worktree.path {
+            if let record = sessions.records[worktree.itemID], record.worktree.path == worktree.path,
+               let status = sessions.status(of: worktree.itemID) {
                 HStack(spacing: 5) {
-                    SessionStatusDot(status: session.status)
-                    Text(verbatim: "\(session.profile.name) · \(session.profile.model)")
+                    SessionStatusDot(status: status)
+                    Text(verbatim: "\(record.profile.name) · \(record.profile.model)")
                 }
                 .font(.mono(10)).foregroundStyle(Palette.textMuted)
             }

@@ -166,7 +166,7 @@ struct DraftComposer: View {
 
     private func footer(_ blocker: SessionModel.RunBlocker?) -> some View {
         HStack(spacing: 12) {
-            Button(model.translate(model.sessions[draft.itemID] == nil ? "Discard" : "Cancel")) { model.discardDraft(draft.itemID) }
+            Button(model.translate(model.status(of: draft.itemID) == nil ? "Discard" : "Cancel")) { model.discardDraft(draft.itemID) }
                 .buttonStyle(SecondaryButtonStyle())
             Spacer()
             if let problem = blocker.map({ model.message(for: $0, branch: draft.branch) }) ?? model.launchFailures[draft.itemID] {

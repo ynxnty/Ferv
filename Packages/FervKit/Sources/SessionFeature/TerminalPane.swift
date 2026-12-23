@@ -71,10 +71,11 @@ struct TerminalPane: View {
     }
 
     private var stoppedBar: some View {
-        HStack {
+        HStack(spacing: 10) {
             Image(systemName: session.failed ? "exclamationmark.triangle.fill" : "stop.circle")
-            Text(stoppedReason)
+            Text(model.launchFailures[session.itemID] ?? stoppedReason)
             Spacer()
+            ResumeButton(item: session.itemID)
         }
         .font(.mono(11))
         .foregroundStyle(session.failed ? Term.error : Term.text)
@@ -93,6 +94,52 @@ struct TerminalPane: View {
         case .signal(let signal):
             return model.translate("The CLI was ended by the system (signal {{signal}}).", ["signal": signal])
         }
+    }
+}
+
+/// Continues a stopped Session's conversation.
+struct ResumeButton: View {
+    @Environment(SessionModel.self) private var model
+    let item: WorkItemID
+
+    var body: some View {
+        Button { Task { await model.resume(item) } } label: {
+            HStack(spacing: 5) {
+                if model.launching.contains(item) { ProgressView().controlSize(.mini) }
+                Text(model.translate("Resume conversation"))
+            }
+        }
+        .buttonStyle(TerminalButtonStyle(prominent: true))
+        .disabled(model.launching.contains(item))
+    }
+}
+
+/// A Session from an earlier run of Ferv. Its terminal is gone, but the conversation can continue.
+struct StoppedSessionView: View {
+    @Environment(SessionModel.self) private var model
+    let record: SessionRecord
+
+    var body: some View {
+        VStack(spacing: 14) {
+            HStack(spacing: 6) {
+                SessionStatusDot(status: .stopped)
+                Text(model.translate("Stopped")).font(.ui(13, .medium)).foregroundStyle(Term.bright)
+            }
+            VStack(spacing: 4) {
+                Text(verbatim: "\(record.profile.name) · \(record.profile.model)")
+                Label(record.worktree.branch, systemImage: "arrow.triangle.branch")
+            }
+            .font(.mono(11)).foregroundStyle(Term.text)
+            ResumeButton(item: record.itemID)
+            if let failure = model.launchFailures[record.itemID] {
+                Text(failure).font(.ui(12)).foregroundStyle(Term.error).multilineTextAlignment(.center)
+            }
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Term.bg)
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .environment(\.colorScheme, .dark)
     }
 }
 

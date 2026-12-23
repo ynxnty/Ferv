@@ -26,6 +26,8 @@ public final class SessionModel {
     public private(set) var drafts: [WorkItemID: SessionDraft]
     /// The latest Session of each item. A draft can exist next to it while re-assigning.
     public private(set) var sessions: [WorkItemID: LiveSession] = [:]
+    /// What is remembered about each item's latest Session, including ones from earlier runs of Ferv.
+    public private(set) var records: [WorkItemID: SessionRecord]
     /// Items whose worktree and CLI are being prepared.
     public private(set) var launching: Set<WorkItemID> = []
     /// Why the last attempt to run an item's draft failed.
@@ -37,16 +39,20 @@ public final class SessionModel {
     private let git: any GitWorktrees
     private let agent: any AgentRunner
     private let draftStore: any SessionDraftStore
+    private let recordStore: any SessionRecordStore
+    private var isQuitting = false
 
     public init(
         settings: Settings, worktrees: WorktreeModel, git: any GitWorktrees, agent: any AgentRunner,
-        draftStore: any SessionDraftStore
+        draftStore: any SessionDraftStore, recordStore: any SessionRecordStore
     ) {
         self.settings = settings
         self.worktrees = worktrees
         self.git = git
         self.agent = agent
         self.draftStore = draftStore
+        self.recordStore = recordStore
+        records = Dictionary(recordStore.load().map { ($0.itemID, $0) }, uniquingKeysWith: { first, _ in first })
         drafts = Dictionary(draftStore.load().map { ($0.itemID, $0) }, uniquingKeysWith: { first, _ in first })
         regenerateUntouchedPrompts()
     }
@@ -167,9 +173,21 @@ public final class SessionModel {
         }
     }
 
-    /// Follows worktrees that were removed while a draft was going to reuse them.
+    /// Forgets worktrees that were removed: drafts stop reusing them, and stopped Sessions cannot continue without them.
     public func dropMissingWorktrees(in repository: Repository) {
         let paths = Set(worktrees.worktrees.map(\.path))
+        let gone = records.values.filter {
+            $0.itemID.repository.lowercased() == repository.id && !paths.contains($0.worktree.path)
+                && sessions[$0.itemID]?.isLive != true && !launching.contains($0.itemID)
+        }
+        if !gone.isEmpty {
+            for record in gone {
+                records[record.itemID] = nil
+                sessions[record.itemID] = nil
+                launchFailures[record.itemID] = nil
+            }
+            saveRecords()
+        }
         for draft in drafts.values where draft.itemID.repository.lowercased() == repository.id {
             if let path = draft.reusedWorktreePath, !paths.contains(path) {
                 reuseWorktree(nil, for: draft.itemID, in: repository)
@@ -207,20 +225,101 @@ public final class SessionModel {
             let worktree = try await worktree(for: draft, in: repository)
             // One item has one running Session. The old one must be gone before the new one uses the worktree.
             await sessions[id]?.end()
-
-            let process = try agent.start(AgentLaunch(
-                profile: draft.profile, executablePath: executable, prompt: draft.prompt, directory: worktree.path,
-                size: TerminalSize(columns: 110, rows: 40)
-            ))
-            sessions[id] = LiveSession(
-                itemID: id, kind: draft.kind, profile: draft.profile, worktree: worktree, startedAt: Date(),
-                process: process, agent: agent
+            let known = await agent.conversations(in: worktree.path, executablePath: executable) ?? []
+            try launch(
+                SessionRecord(itemID: id, kind: draft.kind, profile: draft.profile, worktree: worktree, startedAt: Date()),
+                start: .prompt(draft.prompt), executable: executable, knownConversations: Set(known.map(\.id))
             )
             drafts[id] = nil
             saveDrafts()
         } catch {
             launchFailures[id] = worktrees.message(for: error)
         }
+    }
+
+    private func launch(
+        _ record: SessionRecord, start: AgentLaunch.Start, executable: String, knownConversations: Set<String>
+    ) throws {
+        guard !isQuitting else { throw CancellationError() }
+        let process = try agent.start(AgentLaunch(
+            profile: record.profile, executablePath: executable, start: start, directory: record.worktree.path,
+            size: TerminalSize(columns: 110, rows: 40)
+        ))
+        let session = LiveSession(record: record, process: process, agent: agent)
+        sessions[record.itemID] = session
+        records[record.itemID] = record
+        saveRecords()
+        guard record.conversationID == nil else { return }
+        session.observeStatus { [weak self, weak session] _ in
+            guard let self, let session else { return }
+            Task { await self.findConversation(of: session, executable: executable, known: knownConversations) }
+        }
+    }
+
+    /// The CLI does not announce its conversation ID, so it is looked up once the conversation is stored.
+    private func findConversation(of session: LiveSession, executable: String, known: Set<String>) async {
+        let isCurrent = { self.sessions[session.itemID]?.id == session.id && self.records[session.itemID]?.conversationID == nil }
+        guard isCurrent(), let conversations = await agent.conversations(
+            in: session.worktree.path, executablePath: executable
+        ), isCurrent() else { return }
+        // Several new ones exist if the user started another conversation in the terminal. The latest is on screen.
+        let new = conversations.filter { !known.contains($0.id) }
+        guard let latest = new.max(by: { $0.lastActivityAt < $1.lastActivityAt }) else { return }
+        records[session.itemID]?.conversationID = latest.id
+        saveRecords()
+    }
+
+    /// Continues the conversation of a stopped Session.
+    public func resume(_ id: WorkItemID) async {
+        guard let record = records[id], sessions[id]?.isLive != true, launching.insert(id).inserted else { return }
+        defer { launching.remove(id) }
+        launchFailures[id] = nil
+        guard FileManager.default.fileExists(atPath: record.worktree.path) else {
+            launchFailures[id] = translate("The worktree of this session no longer exists.")
+            return
+        }
+        guard let executable = await agent.locateExecutable(preferredPath: record.profile.binary) else {
+            launchFailures[id] = translate("{{name}} was not found. Check its path in Settings.", ["name": record.profile.name])
+            return
+        }
+        guard let conversations = await agent.conversations(in: record.worktree.path, executablePath: executable) else {
+            launchFailures[id] = translate("The CLI's conversations could not be read.")
+            return
+        }
+        // With an unknown ID the CLI would start a new conversation without saying so.
+        guard let conversationID = record.conversationID, conversations.contains(where: { $0.id == conversationID }) else {
+            launchFailures[id] = translate("The CLI no longer has this conversation. Assign again to start a new one.")
+            return
+        }
+        do {
+            var resumed = record
+            resumed.startedAt = Date()
+            try launch(resumed, start: .resume(conversationID: conversationID), executable: executable, knownConversations: [])
+        } catch {
+            launchFailures[id] = worktrees.message(for: error)
+        }
+    }
+
+    /// The state to show for an item, or nil if it has no launched Session.
+    public func status(of id: WorkItemID) -> SessionStatus? {
+        sessions[id]?.status ?? (records[id] == nil ? nil : .stopped)
+    }
+
+    // MARK: - Quitting
+
+    /// Whether quitting now could interrupt work.
+    public var hasUnfinishedWork: Bool { !launching.isEmpty || liveSessions.contains(where: \.isBusy) }
+
+    /// Ends every CLI. No other Session can start afterwards.
+    public func endAll() async {
+        isQuitting = true
+        await withTaskGroup(of: Void.self) { group in
+            for session in liveSessions { group.addTask { await session.end() } }
+        }
+    }
+
+    private func saveRecords() {
+        recordStore.save(records.values.sorted { $0.startedAt < $1.startedAt })
     }
 
     private func worktree(for draft: SessionDraft, in repository: Repository) async throws -> SavedWorktree {

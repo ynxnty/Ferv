@@ -70,6 +70,9 @@ struct FervRootView: View {
             workItems.language = language
             worktrees.language = language
         }
+        .onChange(of: worktrees.worktrees) {
+            repositories.repositories.forEach(sessions.dropMissingWorktrees)
+        }
         .onChange(of: model.settings) { _, settings in
             sessions.settings = settings
         }
@@ -77,7 +80,7 @@ struct FervRootView: View {
             await repositories.refreshOpenCounts()
         }
         .task {
-            await worktrees.reconcile(with: repositories.repositories)
+            await reconcileWorktrees()
         }
         .task(id: repositories.selectedRepositoryID) {
             let repository = repositories.selectedRepository
@@ -89,8 +92,13 @@ struct FervRootView: View {
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active, let repository = repositories.selectedRepository else { return }
             Task { await workItems.sync(repository: repository, trigger: .appBecameActive) }
-            Task { await worktrees.reconcile(with: repositories.repositories) }
+            Task { await reconcileWorktrees() }
         }
+    }
+
+    private func reconcileWorktrees() async {
+        await worktrees.reconcile(with: repositories.repositories)
+        repositories.repositories.forEach(sessions.dropMissingWorktrees)
     }
 
     /// Shows an item's Session, switching the repository if necessary.

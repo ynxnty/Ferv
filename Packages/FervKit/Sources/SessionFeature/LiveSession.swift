@@ -25,16 +25,13 @@ public final class LiveSession: Identifiable {
     private var signals: any AgentSignalReader
     @ObservationIgnored private var statusObservers: [(SessionStatus) -> Void] = []
 
-    init(
-        id: UUID = UUID(), itemID: WorkItemID, kind: WorkItemKind, profile: CLIProfile, worktree: SavedWorktree,
-        startedAt: Date, process: any TerminalProcess, agent: any AgentRunner
-    ) {
-        self.id = id
-        self.itemID = itemID
-        self.kind = kind
-        self.profile = profile
-        self.worktree = worktree
-        self.startedAt = startedAt
+    init(record: SessionRecord, process: any TerminalProcess, agent: any AgentRunner) {
+        id = UUID()
+        itemID = record.itemID
+        kind = record.kind
+        profile = record.profile
+        worktree = record.worktree
+        startedAt = record.startedAt
         self.process = process
         self.agent = agent
         signals = agent.signalReader()
@@ -49,8 +46,8 @@ public final class LiveSession: Identifiable {
     /// Whether the CLI is still running.
     public var isLive: Bool { status != .stopped }
 
-    /// Whether ending the CLI now would interrupt work.
-    public var isBusy: Bool { [.running, .waitingForApproval, .waitingForAnswer].contains(status) }
+    /// Whether ending the CLI now could interrupt work. An unknown status counts as work.
+    public var isBusy: Bool { isLive && status != .completed && status != .ready }
 
     /// Whether the CLI ended on its own with an error.
     public var failed: Bool { !isEnding && exit != nil && exit != .code(0) }

@@ -49,12 +49,12 @@ public struct SessionStatusLabel: View {
     }
 
     public var body: some View {
-        if let session = model.sessions[item] {
+        if let status = model.status(of: item) {
             HStack(spacing: 5) {
-                SessionStatusDot(status: session.status)
-                if showsText { Text(model.translate(session.status.title)).font(.ui(10, .medium)) }
+                SessionStatusDot(status: status)
+                if showsText { Text(model.translate(status.title)).font(.ui(10, .medium)) }
             }
-            .help(model.translate(session.status.title))
+            .help(model.translate(status.title))
         } else if model.drafts[item] != nil {
             Circle().strokeBorder(Palette.textMuted, lineWidth: 1).frame(width: 8, height: 8)
                 .help(model.translate("Draft prompt ready"))

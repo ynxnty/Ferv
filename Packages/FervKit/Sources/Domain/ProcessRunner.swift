@@ -17,16 +17,21 @@ public struct ProcessResult: Sendable {
 
 /// Runs executables without a shell, capturing their output concurrently.
 public enum ProcessRunner {
-    /// - Parameter environment: Variables to set in addition to the app's own.
+    /// - Parameters:
+    ///   - environment: Variables to set in addition to the app's own.
+    ///   - timeout: Ends the process after this time, for tools that might wait forever.
     public static func run(
         _ executablePath: String,
         _ arguments: [String],
-        environment: [String: String] = [:]
+        environment: [String: String] = [:],
+        directory: String? = nil,
+        timeout: Duration? = nil
     ) async -> ProcessResult {
         let process = Process()
         if !environment.isEmpty {
             process.environment = ProcessInfo.processInfo.environment.merging(environment) { _, new in new }
         }
+        if let directory { process.currentDirectoryURL = URL(fileURLWithPath: directory, isDirectory: true) }
         process.executableURL = URL(fileURLWithPath: executablePath)
         process.arguments = arguments
         process.standardInput = FileHandle.nullDevice
@@ -45,6 +50,13 @@ public enum ProcessRunner {
 
         do {
             try process.run()
+            let watchdog = timeout.map { timeout in
+                Task {
+                    try await Task.sleep(for: timeout)
+                    kill(process.processIdentifier, SIGKILL)
+                }
+            }
+            defer { watchdog?.cancel() }
             async let outputData = readToEnd(outputPipe.fileHandleForReading)
             async let errorData = readToEnd(errorPipe.fileHandleForReading)
             let (output, error) = await (outputData, errorData)

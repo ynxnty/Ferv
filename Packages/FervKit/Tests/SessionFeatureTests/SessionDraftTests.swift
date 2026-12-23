@@ -25,7 +25,8 @@ private struct Fixture {
 
     init(settings: Settings = Settings()) {
         worktrees = WorktreeModel(git: git, store: InMemoryWorktreeStore())
-        model = SessionModel(settings: settings, worktrees: worktrees, git: git, agent: FakeAgent(), draftStore: store)
+        model = SessionModel(settings: settings, worktrees: worktrees, git: git, agent: FakeAgent(), draftStore: store,
+            recordStore: InMemoryRecordStore())
     }
 
     var draft: SessionDraft? { model.drafts[item] }
@@ -138,7 +139,7 @@ private struct Fixture {
 
     let restarted = SessionModel(
         settings: Settings(language: .ja), worktrees: fixture.worktrees, git: fixture.git,
-        agent: FakeAgent(), draftStore: fixture.store
+        agent: FakeAgent(), draftStore: fixture.store, recordStore: InMemoryRecordStore()
     )
     #expect(restarted.drafts[item]?.prompt == "Kept")
 

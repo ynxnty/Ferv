@@ -52,21 +52,40 @@ final class FakeAgent: AgentRunner, @unchecked Sendable {
         processes.append(FakeProcess())
         return processes.last!
     }
+    var stored: [AgentConversation]? = []
+    func conversations(in directory: String, executablePath: String) async -> [AgentConversation]? { stored }
     func signalReader() -> any AgentSignalReader { FakeSignalReader() }
     func keys(for approval: AgentApproval) -> Data { Data(approval == .approve ? "\r".utf8 : "\u{1B}".utf8) }
+}
+
+final class InMemoryRecordStore: SessionRecordStore {
+    var records: [SessionRecord] = []
+    func load() -> [SessionRecord] { records }
+    func save(_ records: [SessionRecord]) { self.records = records }
 }
 
 @MainActor
 struct RunFixture {
     let agent = FakeAgent()
     let git = FakeWorktrees()
+    let records = InMemoryRecordStore()
     let worktrees: WorktreeModel
     let model: SessionModel
 
     init() {
         worktrees = WorktreeModel(git: git, store: InMemoryWorktreeStore())
-        model = SessionModel(
-            settings: Settings(), worktrees: worktrees, git: git, agent: agent, draftStore: InMemoryDraftStore()
+        model = Self.model(self.agent, git, worktrees, records)
+    }
+
+    /// Ferv after a restart: only what was stored is left.
+    func restarted() -> SessionModel { Self.model(agent, git, worktrees, records) }
+
+    private static func model(
+        _ agent: FakeAgent, _ git: FakeWorktrees, _ worktrees: WorktreeModel, _ records: InMemoryRecordStore
+    ) -> SessionModel {
+        SessionModel(
+            settings: Settings(), worktrees: worktrees, git: git, agent: agent, draftStore: InMemoryDraftStore(),
+            recordStore: records
         )
     }
 
@@ -93,7 +112,8 @@ func eventually(_ condition: @MainActor () -> Bool) async {
     let launch = try #require(fixture.agent.launches.first)
     #expect(launch.directory == "/tmp/web/.worktrees/issue-4")
     #expect(launch.executablePath == "/bin/devin")
-    #expect(launch.prompt.contains("Implement Issue #4"))
+    guard case .prompt(let prompt) = launch.start else { Issue.record("Expected a prompt"); return }
+    #expect(prompt.contains("Implement Issue #4"))
     #expect(session.worktree.branch == "feat/issue-4")
     #expect(session.status == .unknown)
     #expect(fixture.model.drafts[item] == nil)

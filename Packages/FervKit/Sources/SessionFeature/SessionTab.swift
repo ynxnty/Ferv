@@ -21,6 +21,8 @@ public struct SessionTab: View {
                 DraftComposer(draft: draft, repository: repository, openSettings: openSettings)
             } else if let session = model.sessions[item.id] {
                 TerminalPane(session: session)
+            } else if let record = model.records[item.id] {
+                StoppedSessionView(record: record)
             } else if !item.state.isOpen {
                 closedState
             } else {
@@ -102,7 +104,7 @@ public struct AssignButton: View {
                     Label(model.translate("Configure Profiles & Templates..."), systemImage: "slider.horizontal.3")
                 }
             } label: {
-                Text(model.translate(model.sessions[item.id] == nil ? "Assign" : "Re-assign"))
+                Text(model.translate(model.status(of: item.id) == nil ? "Assign" : "Re-assign"))
             } primaryAction: {
                 assign(nil)
             }
