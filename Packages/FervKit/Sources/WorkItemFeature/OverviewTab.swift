@@ -137,10 +137,12 @@ extension WorkItemCIStatus {
 
 struct MetadataSidebar: View {
     @Environment(WorkItemModel.self) private var model
+    @Environment(\.workItemSlots) private var slots
     let item: WorkItemDetail
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            slots.metadata(item)
             block(first: true) {
                 SectionLabel(text: model.translate("Assignees"), size: 11)
                 if item.assignees.isEmpty { empty("Unassigned") }

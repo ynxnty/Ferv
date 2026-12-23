@@ -60,6 +60,10 @@ public final class RepositoryModel {
         selectedRepositoryID == repository.id
     }
 
+    public func repository(named fullName: String) -> Repository? {
+        repositories.first { $0.id == fullName.lowercased() }
+    }
+
     public func openCount(for repository: Repository) -> Int {
         openCounts[repository.id] ?? 0
     }

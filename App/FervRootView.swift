@@ -1,5 +1,7 @@
 import DesignSystem
+import Domain
 import RepositoryFeature
+import SessionFeature
 import SettingsFeature
 import SwiftUI
 import WorkItemFeature
@@ -8,10 +10,13 @@ struct FervRootView: View {
     @Environment(SettingsModel.self) private var model
     @Environment(RepositoryModel.self) private var repositories
     @Environment(WorkItemModel.self) private var workItems
+    @Environment(WorktreeModel.self) private var worktrees
     @Environment(\.scenePhase) private var scenePhase
     @State private var settingsOpen = false
 
     var body: some View {
+        @Bindable var worktrees = worktrees
+
         NavigationSplitView {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
@@ -28,6 +33,7 @@ struct FervRootView: View {
                 Palette.appBackground.ignoresSafeArea()
                 WorkItemSplitView()
             }
+            .environment(\.workItemSlots, slots)
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -50,12 +56,21 @@ struct FervRootView: View {
                 .environment(model)
                 .preferredColorScheme(model.colorScheme)
         }
+        .sheet(item: $worktrees.pendingRemoval) { pending in
+            RemoveWorktreeDialog(pending: pending)
+                .environment(worktrees)
+                .preferredColorScheme(model.colorScheme)
+        }
         .onChange(of: model.settings.language, initial: true) { _, language in
             repositories.language = language
             workItems.language = language
+            worktrees.language = language
         }
         .task {
             await repositories.refreshOpenCounts()
+        }
+        .task {
+            await worktrees.reconcile(with: repositories.repositories)
         }
         .task(id: repositories.selectedRepositoryID) {
             let repository = repositories.selectedRepository
@@ -67,6 +82,16 @@ struct FervRootView: View {
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active, let repository = repositories.selectedRepository else { return }
             Task { await workItems.sync(repository: repository, trigger: .appBecameActive) }
+            Task { await worktrees.reconcile(with: repositories.repositories) }
         }
+    }
+
+    private var slots: WorkItemSlots {
+        var slots = WorkItemSlots()
+        slots.metadata = { item in
+            guard let repository = repositories.repository(named: item.id.repository) else { return AnyView(EmptyView()) }
+            return AnyView(WorkspaceSection(item: item.id, repository: repository))
+        }
+        return slots
     }
 }

@@ -17,8 +17,16 @@ public struct ProcessResult: Sendable {
 
 /// Runs executables without a shell, capturing their output concurrently.
 public enum ProcessRunner {
-    public static func run(_ executablePath: String, _ arguments: [String]) async -> ProcessResult {
+    /// - Parameter environment: Variables to set in addition to the app's own.
+    public static func run(
+        _ executablePath: String,
+        _ arguments: [String],
+        environment: [String: String] = [:]
+    ) async -> ProcessResult {
         let process = Process()
+        if !environment.isEmpty {
+            process.environment = ProcessInfo.processInfo.environment.merging(environment) { _, new in new }
+        }
         process.executableURL = URL(fileURLWithPath: executablePath)
         process.arguments = arguments
         process.standardInput = FileHandle.nullDevice

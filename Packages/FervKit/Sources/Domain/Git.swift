@@ -5,7 +5,56 @@ public enum GitRepositoryCheck: Equatable, Sendable {
     case remoteMismatch(remotes: [String])
 }
 
+/// A linked worktree that exists on disk.
+public struct GitWorktree: Equatable, Sendable {
+    public let path: String
+    /// Nil while HEAD is detached.
+    public let branch: String?
+
+    public init(path: String, branch: String?) {
+        self.path = path
+        self.branch = branch
+    }
+}
+
+/// Work that would no longer be easy to find after removing a worktree.
+public struct UnsavedWork: Equatable, Sendable {
+    /// Paths of changed and untracked files.
+    public let uncommittedFiles: [String]
+    /// Summaries of commits that are on no remote branch.
+    public let unpushedCommits: [String]
+
+    public init(uncommittedFiles: [String] = [], unpushedCommits: [String] = []) {
+        self.uncommittedFiles = uncommittedFiles
+        self.unpushedCommits = unpushedCommits
+    }
+
+    public var isEmpty: Bool { uncommittedFiles.isEmpty && unpushedCommits.isEmpty }
+}
+
+public enum GitError: Error, Equatable, Sendable {
+    case invalidBranchName(String)
+    case branchExists(String)
+    /// No remote of the local clone points to the GitHub repository.
+    case remoteNotFound
+    case unsavedWork(UnsavedWork)
+    /// Git's own message.
+    case failed(String)
+}
+
 /// The Git boundary. `GitClient` implements it by running `git`.
 public protocol Git: Sendable {
     func checkRepository(at path: String, expected: RepositorySlug) async -> GitRepositoryCheck
+}
+
+/// Creates and removes the worktrees that Sessions run in.
+public protocol GitWorktrees: Sendable {
+    /// Creates a worktree with a new branch from the freshly fetched default branch.
+    /// It is placed at `.worktrees/<name>`, with a suffix if that folder is taken.
+    func createWorktree(named name: String, branch: String, in repository: Repository) async throws -> GitWorktree
+    /// Lists the linked worktrees whose folder still exists.
+    func worktrees(in repository: Repository) async throws -> [GitWorktree]
+    func unsavedWork(inWorktree path: String) async throws -> UnsavedWork
+    /// Removes a worktree and keeps its branch. Throws `unsavedWork` unless discarding it is allowed.
+    func removeWorktree(at path: String, in repository: Repository, discardingUnsavedWork: Bool) async throws
 }
