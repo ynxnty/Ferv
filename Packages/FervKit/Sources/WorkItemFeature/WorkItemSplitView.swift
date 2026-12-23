@@ -15,14 +15,16 @@ public struct WorkItemSplitView: View {
                 .foregroundStyle(Palette.textMuted)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            HStack(spacing: 0) {
-                WorkItemListColumn()
-                    .frame(width: 350)
-                Divider()
-                WorkItemDetailPane()
-                    .id(model.selectedItemID)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Palette.surface)
+            GeometryReader { geometry in
+                HStack(spacing: 0) {
+                    WorkItemListColumn()
+                        .frame(width: min(350, max(280, geometry.size.width * 0.36)))
+                    Divider()
+                    WorkItemDetailPane()
+                        .id(model.selectedItemID)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Palette.surface)
+                }
             }
         }
     }

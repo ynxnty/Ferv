@@ -52,14 +52,19 @@ struct FervRootView: View {
                 .navigationSplitViewColumnWidth(min: 220, ideal: 240, max: 300)
                 .background(Palette.sidebar)
         } detail: {
-            ZStack {
-                Palette.appBackground.ignoresSafeArea()
-                if viewMode == .board, let repository = workItems.activeRepository {
-                    boardView(repository)
-                } else {
-                    WorkItemSplitView()
+            // Text editors and scroll views report the height of their whole content, and the split view would grow
+            // past the window to fit it. A fixed size makes them scroll instead.
+            GeometryReader { geometry in
+                Group {
+                    if viewMode == .board, let repository = workItems.activeRepository {
+                        boardView(repository)
+                    } else {
+                        WorkItemSplitView()
+                    }
                 }
+                .frame(width: geometry.size.width, height: geometry.size.height)
             }
+            .background(Palette.appBackground)
             .environment(\.workItemSlots, slots)
         }
         .overlay {

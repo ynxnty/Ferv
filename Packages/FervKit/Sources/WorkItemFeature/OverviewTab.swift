@@ -6,28 +6,43 @@ struct OverviewTab: View {
     @Environment(WorkItemModel.self) private var model
     let item: WorkItemDetail
 
+    /// Below this width, the metadata moves under the text instead of squeezing it.
+    private static let twoColumnWidth: CGFloat = 680
+
     var body: some View {
-        HStack(alignment: .top, spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    description
-                    if !item.checks.isEmpty { ChecksCard(item: item) }
-                    if !item.comments.isEmpty { activity }
-                    if let failure = model.changeFailures[item.id] {
-                        Label(failure, systemImage: "exclamationmark.triangle").font(.ui(12)).foregroundStyle(Palette.danger)
-                            .textSelection(.enabled)
-                    }
-                    CommentComposer(item: item.id)
+        GeometryReader { geometry in
+            if geometry.size.width >= Self.twoColumnWidth {
+                HStack(alignment: .top, spacing: 0) {
+                    ScrollView { conversation.padding(24) }
+                    Divider()
+                    ScrollView { MetadataSidebar(item: item).padding(20) }
+                        .scrollIndicators(.never)
+                        .frame(width: 250)
+                        .background(Palette.surfaceMuted.opacity(0.5))
                 }
-                .padding(24)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 24) {
+                        conversation
+                        Divider()
+                        MetadataSidebar(item: item)
+                    }
+                    .padding(20)
+                }
             }
-            Divider()
-            ScrollView {
-                MetadataSidebar(item: item).padding(20)
+        }
+    }
+
+    private var conversation: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            description
+            if !item.checks.isEmpty { ChecksCard(item: item) }
+            if !item.comments.isEmpty { activity }
+            if let failure = model.changeFailures[item.id] {
+                Label(failure, systemImage: "exclamationmark.triangle").font(.ui(12)).foregroundStyle(Palette.danger)
+                    .textSelection(.enabled)
             }
-            .scrollIndicators(.never)
-            .frame(width: 250)
-            .background(Palette.surfaceMuted.opacity(0.5))
+            CommentComposer(item: item.id)
         }
     }
 
@@ -39,8 +54,9 @@ struct OverviewTab: View {
                 Text(model.translate("commented {{time}}", ["time": model.relativeTime(item.createdAt)]))
                     .font(.ui(12)).foregroundStyle(Palette.textMuted)
                 Spacer()
-                Badge(text: model.translate("Author"))
+                Badge(text: model.translate("Author")).fixedSize()
             }
+            .lineLimit(1)
             .padding(.horizontal, 16).padding(.vertical, 10)
             .background(Palette.surfaceMuted)
             Divider()
