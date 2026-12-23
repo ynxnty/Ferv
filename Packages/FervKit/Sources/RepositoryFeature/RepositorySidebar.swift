@@ -13,7 +13,7 @@ public struct RepositorySidebar: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
-                    SectionLabel(text: t("Repositories"))
+                    SectionLabel(text: model.translate("Repositories"))
                     Spacer()
                     Button {
                         model.clearRegistrationError()
@@ -23,12 +23,12 @@ public struct RepositorySidebar: View {
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(Palette.textMuted)
-                    .help(t("Register repository"))
+                    .help(model.translate("Register repository"))
                 }
                 .padding(.horizontal, 10).padding(.bottom, 4)
 
                 if model.repositories.isEmpty {
-                    Text(t("No repositories yet."))
+                    Text(model.translate("No repositories yet."))
                         .font(.ui(11))
                         .foregroundStyle(Palette.textMuted)
                         .padding(.horizontal, 10).padding(.vertical, 6)
@@ -46,11 +46,11 @@ public struct RepositorySidebar: View {
                                     .foregroundStyle(Palette.textMuted)
                                     .contentTransition(.numericText())
                             }
-                            .foregroundStyle(model.selectedRepositoryID == repository.id ? Palette.text : Palette.textMuted)
+                            .foregroundStyle(model.isSelected(repository) ? Palette.text : Palette.textMuted)
                             .padding(.horizontal, 10)
                             .frame(height: 28)
                         }
-                        .buttonStyle(RowButtonStyle(selected: model.selectedRepositoryID == repository.id))
+                        .buttonStyle(RowButtonStyle(selected: model.isSelected(repository)))
                     }
                 }
             }
@@ -61,9 +61,5 @@ public struct RepositorySidebar: View {
             RegisterRepositorySheet()
                 .environment(model)
         }
-    }
-
-    private func t(_ text: String) -> String {
-        I18n.translate(model.language, text)
     }
 }

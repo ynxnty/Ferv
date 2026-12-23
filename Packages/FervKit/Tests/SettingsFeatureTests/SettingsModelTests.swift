@@ -89,6 +89,7 @@ private actor FakeGitHub: GitHub {
     func connection() async -> GitHubConnectionState { state }
     func token() async -> GitHubToken? { currentToken }
     func lookupRepository(_ fullName: String) async -> GitHubRepositoryLookup { .notFound }
+    func openItemCount(_ fullName: String) async -> Int? { nil }
 }
 
 @MainActor

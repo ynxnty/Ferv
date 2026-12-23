@@ -14,17 +14,15 @@ struct FervApp: App {
 
     init() {
         let github = GitHubClient()
-        let settings = SettingsModel(
+        _settings = State(initialValue: SettingsModel(
             repository: UserDefaultsSettingsRepository(),
             agentClient: AgentClient(),
             github: github
-        )
-        _settings = State(initialValue: settings)
+        ))
         _repositories = State(initialValue: RepositoryModel(
             store: UserDefaultsRepositoryStore(),
             git: GitClient(),
-            github: github,
-            language: settings.settings.language
+            github: github
         ))
     }
 

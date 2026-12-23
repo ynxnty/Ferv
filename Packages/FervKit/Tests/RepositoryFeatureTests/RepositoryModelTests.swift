@@ -37,15 +37,20 @@ private actor FakeGit: Git {
 
 private actor FakeGitHub: GitHub {
     private var lookup: GitHubRepositoryLookup
+    private var counts: [String: Int]
 
-    init(lookup: GitHubRepositoryLookup = .found(fullName: "acme/web")) {
+    init(lookup: GitHubRepositoryLookup = .found(fullName: "acme/web"), counts: [String: Int] = [:]) {
         self.lookup = lookup
+        self.counts = counts
     }
 
     func locateExecutable() async -> String? { "/opt/homebrew/bin/gh" }
     func connection() async -> GitHubConnectionState { .connected(username: "octocat") }
     func token() async -> GitHubToken? { nil }
     func lookupRepository(_ fullName: String) async -> GitHubRepositoryLookup { lookup }
+    func openItemCount(_ fullName: String) async -> Int? {
+        counts.first { $0.key.caseInsensitiveCompare(fullName) == .orderedSame }?.value
+    }
 }
 
 @MainActor
@@ -197,6 +202,38 @@ private actor FakeGitHub: GitHub {
     )
     #expect(relaunched.selectedRepository == second)
     #expect(relaunched.repositories == [first, second])
+}
+
+@MainActor
+@Test func showsOpenItemCountsForEachRepository() async {
+    let first = Repository(fullName: "acme/web", localPath: "/Users/dev/web")
+    let second = Repository(fullName: "acme/api", localPath: "/Users/dev/api")
+    let store = InMemoryRepositoryStore(saved: RepositoryRegistry(repositories: [first, second]))
+    let github = FakeGitHub(counts: ["Acme/Web": 3, "acme/api": 5])
+    let model = RepositoryModel(
+        store: store,
+        git: FakeGit(result: .notGitRepository),
+        github: github
+    )
+
+    await model.refreshOpenCounts()
+
+    #expect(model.openCount(for: first) == 3)
+    #expect(model.openCount(for: second) == 5)
+}
+
+@MainActor
+@Test func registeringAlsoShowsTheOpenItemCount() async {
+    let store = InMemoryRepositoryStore()
+    let model = RepositoryModel(
+        store: store,
+        git: FakeGit(result: .valid(root: "/Users/dev/web")),
+        github: FakeGitHub(lookup: .found(fullName: "acme/web"), counts: ["acme/web": 4])
+    )
+
+    _ = await model.register(input: "acme/web", localPath: "/Users/dev/web")
+
+    #expect(model.openCount(for: model.repositories[0]) == 4)
 }
 
 @MainActor

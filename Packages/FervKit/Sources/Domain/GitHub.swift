@@ -44,4 +44,6 @@ public protocol GitHub: Sendable {
     func token() async -> GitHubToken?
     /// Confirms that a repository exists and returns its canonical `owner/name`.
     func lookupRepository(_ fullName: String) async -> GitHubRepositoryLookup
+    /// Returns the number of open issues and pull requests, or nil if it cannot be fetched.
+    func openItemCount(_ fullName: String) async -> Int?
 }
