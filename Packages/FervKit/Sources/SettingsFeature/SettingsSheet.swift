@@ -19,8 +19,6 @@ public struct SettingsSheet: View {
         case templates
     }
 
-    private var canSave: Bool { draftProfile.enabled }
-
     public var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .top) {
@@ -50,7 +48,7 @@ public struct SettingsSheet: View {
                     switch tab {
                     case .general: GeneralSettings()
                     case .devinCLI: DevinCLISettings(profile: $draftProfile)
-                    case .templates: templatesView
+                    case .templates: TemplatesSettings(templates: $draftTemplates, repositoryInstructions: $draftRepositoryInstructions)
                     }
                 }
                 .padding(20)
@@ -62,9 +60,6 @@ public struct SettingsSheet: View {
 
             Divider()
             HStack {
-                if !canSave {
-                    Text(model.translate("Enable Devin CLI to save.")).font(.ui(11)).foregroundStyle(Palette.danger)
-                }
                 Spacer()
                 Button(model.translate("Cancel")) { dismiss() }
                     .buttonStyle(SecondaryButtonStyle())
@@ -74,14 +69,13 @@ public struct SettingsSheet: View {
                         await model.save(
                             profile: draftProfile,
                             templates: draftTemplates,
-                            repositoryInstructions: repositoryInstructionsDictionary
+                            repositoryInstructions: draftRepositoryInstructions.instructionsByRepository
                         )
                         dismiss()
                     }
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 .keyboardShortcut(.defaultAction)
-                .disabled(!canSave)
             }
             .padding(.horizontal, 20).padding(.vertical, 12)
             .background(Palette.surfaceMuted)
@@ -91,98 +85,17 @@ public struct SettingsSheet: View {
         .onAppear {
             guard !loaded else { return }
             draftProfile = model.settings.cliProfile
-            draftTemplates = model.settings.templates
+            var templates = model.settings.templates
+            for language in Language.allCases where templates[language] == nil {
+                templates[language] = DefaultPromptTemplates.templates(for: language)
+            }
+            draftTemplates = templates
             draftRepositoryInstructions = model.settings.repositoryInstructions
                 .sorted { $0.key < $1.key }
                 .map { RepositoryInstructionRow(repository: $0.key, instructions: $0.value) }
             loaded = true
         }
         .task { await model.refreshCLI() }
-    }
-
-    private var repositoryInstructionsDictionary: [String: String] {
-        var result: [String: String] = [:]
-        for row in draftRepositoryInstructions {
-            let repository = row.repository.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !repository.isEmpty else { continue }
-            result[repository] = row.instructions
-        }
-        return result
-    }
-
-    private var templatesView: some View {
-        let language = model.settings.language
-        let list = draftTemplates[language] ?? []
-        return VStack(alignment: .leading, spacing: 14) {
-            Text(model.translate("Variables:") + " {{id}} {{title}} {{description}} {{branch}} {{target_branch}} {{ci_summary}} {{latest_review}}")
-                .font(.mono(11)).foregroundStyle(Palette.textMuted)
-                .padding(.horizontal, 12).padding(.vertical, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .card(radius: 6, fill: Palette.surfaceMuted)
-
-            Text(model.translate("Edit templates for the current display language."))
-                .font(.ui(11)).foregroundStyle(Palette.textMuted)
-
-            ForEach(list) { template in
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text(template.label).font(.ui(12, .semibold)).foregroundStyle(Palette.textStrong)
-                        Spacer()
-                        Badge(text: model.translate(template.target.rawValue).uppercased(), variant: .secondary, size: 10)
-                    }
-                    PromptEditor(text: Binding(
-                        get: { template.body },
-                        set: { newValue in
-                            guard let index = draftTemplates[language]?.firstIndex(where: { $0.id == template.id }) else { return }
-                            draftTemplates[language]?[index].body = newValue
-                        }
-                    ), minHeight: 96, fill: Palette.surfaceRaised)
-                }
-                .padding(14)
-                .card(fill: Palette.surfaceMuted.opacity(0.5))
-            }
-
-            Divider()
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(model.translate("Repository Additional Instructions")).font(.ui(14, .semibold)).foregroundStyle(Palette.text)
-                Text(model.translate("Additional instructions are appended to the end of prompts for this repository."))
-                    .font(.ui(12)).foregroundStyle(Palette.textMuted)
-            }
-
-            ForEach(Array(draftRepositoryInstructions.enumerated()), id: \.element.id) { index, _ in
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        SectionLabel(text: model.translate("Repository"))
-                        Spacer()
-                        Button {
-                            draftRepositoryInstructions.remove(at: index)
-                        } label: {
-                            Image(systemName: "trash")
-                        }
-                        .buttonStyle(IconButtonStyle())
-                        .help(model.translate("Remove"))
-                    }
-                    TextField("owner/name", text: $draftRepositoryInstructions[index].repository)
-                        .fieldStyle(mono: true)
-                    PromptEditor(
-                        text: $draftRepositoryInstructions[index].instructions,
-                        placeholder: model.translate("Additional instructions..."),
-                        minHeight: 80,
-                        fill: Palette.surfaceRaised
-                    )
-                }
-                .padding(14)
-                .card(fill: Palette.surfaceMuted.opacity(0.5))
-            }
-
-            Button {
-                draftRepositoryInstructions.append(RepositoryInstructionRow(repository: "", instructions: ""))
-            } label: {
-                Label(model.translate("Add repository"), systemImage: "plus")
-            }
-            .buttonStyle(SecondaryButtonStyle(size: .small))
-        }
     }
 
     private func tabButton(_ id: Tab, _ title: String) -> some View {
@@ -196,12 +109,6 @@ public struct SettingsSheet: View {
         }
         .buttonStyle(.plain)
     }
-}
-
-private struct RepositoryInstructionRow: Identifiable {
-    let id = UUID()
-    var repository: String
-    var instructions: String
 }
 
 struct GeneralSettings: View {

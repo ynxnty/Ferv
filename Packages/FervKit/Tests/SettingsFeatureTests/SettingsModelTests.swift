@@ -217,9 +217,9 @@ private actor FakeAgentCLI: AgentCLI {
     #expect(repository.saved.repositoryInstructions == ["acme/web": "Use tabs."])
 
     let relaunched = SettingsModel(repository: repository, agentClient: FakeAgentCLI())
-    #expect(relaunched.templates(for: .ja)[0].body == "日本語 {{id}}")
-    #expect(relaunched.additionalInstructions(for: "acme/web") == "Use tabs.")
-    #expect(relaunched.additionalInstructions(for: "acme/api") == "")
+    #expect(relaunched.settings.templates(for: .ja)[0].body == "日本語 {{id}}")
+    #expect(relaunched.settings.additionalInstructions(for: "acme/web") == "Use tabs.")
+    #expect(relaunched.settings.additionalInstructions(for: "acme/api") == "")
 }
 
 @MainActor

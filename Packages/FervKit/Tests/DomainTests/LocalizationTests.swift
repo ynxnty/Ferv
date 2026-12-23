@@ -18,3 +18,8 @@ import Testing
     let result = I18n.translate(.en, "{{count}} open", ["count": 3])
     #expect(result == "3 open")
 }
+
+@Test func insertedVariablesAreNotTranslatedAgain() {
+    let result = I18n.translate(.en, "{{a}} {{b}}", ["a": "{{b}}", "b": "second"])
+    #expect(result == "{{b}} second")
+}

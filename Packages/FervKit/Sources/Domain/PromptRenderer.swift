@@ -1,6 +1,9 @@
 /// Turns a prompt template and its input into the prompt sent to the agent.
 /// This is independent of any view so it can be used by sessions and tested directly.
 public enum PromptRenderer {
+    /// The variables available to prompt templates.
+    public static let variables = ["id", "title", "description", "branch", "target_branch", "ci_summary", "latest_review"]
+
     public static func render(_ template: String, input: PromptInput) -> String {
         TemplateRenderer.render(template, values: [
             "id": String(input.id),

@@ -2,7 +2,8 @@ import Domain
 import Foundation
 import Observation
 
-/// Holds the user's settings and saves every change as soon as it is made.
+/// Holds the user's settings. Language and appearance save immediately; the CLI
+/// profile, prompt templates, and repository instructions save when the sheet saves them.
 @MainActor
 @Observable
 public final class SettingsModel {
@@ -68,19 +69,14 @@ public final class SettingsModel {
         templates: [Language: [PromptTemplate]],
         repositoryInstructions: [String: String]
     ) async {
+        let profileChanged = profile != settings.cliProfile
         settings.cliProfile = profile
         settings.templates = templates
         settings.repositoryInstructions = repositoryInstructions
         repository.save(settings)
-        await refreshCLI()
-    }
-
-    public func templates(for language: Language) -> [PromptTemplate] {
-        settings.templates(for: language)
-    }
-
-    public func additionalInstructions(for repository: String) -> String {
-        settings.additionalInstructions(for: repository)
+        if profileChanged {
+            await refreshCLI()
+        }
     }
 
     public func refreshCLI() async {
