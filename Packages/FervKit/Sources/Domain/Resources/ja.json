@@ -364,5 +364,6 @@
  "There are no commits to push.": "push するコミットはありません。",
  "Replace and push": "置き換えて push",
  "The history was rewritten. These commits on GitHub will be replaced (--force-with-lease). Commits by others that this worktree never contained are not overwritten.": "履歴が書き換えられています。GitHub の次のコミットは置き換えられます(--force-with-lease)。この worktree に取り込んだことのない、ほかの人のコミットは上書きされません。",
- "Review the commits and push them to the pull request": "コミットを確認してプルリクエストに push"
+ "Review the commits and push them to the pull request": "コミットを確認してプルリクエストに push",
+ "The checklist was changed on GitHub. Check the current version and try again.": "チェックリストが GitHub で変更されています。最新の内容を確認して、もう一度試してください。"
 }

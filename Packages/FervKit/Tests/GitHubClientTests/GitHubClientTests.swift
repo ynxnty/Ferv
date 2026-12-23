@@ -606,3 +606,33 @@ private func recordedArguments(_ log: URL) throws -> [String] {
     #expect(try await client.openPullRequest(from: "fix/a&b#1", in: "acme/web") == 7)
     #expect(try recordedArguments(log).last == "repos/acme/web/pulls?state=open&head=acme%3Afix/a%26b%231")
 }
+
+@Test func postsACommentAsWritten() async throws {
+    let root = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (client, log) = try makeRecordingClient(directory: root, status: "201 Created", body: "{}")
+    try await client.addComment("- [ ] @alice \"x\"\n$HOME", to: WorkItemID(repository: "acme/web", number: 4))
+    #expect(try recordedArguments(log) == [
+        "api", "-i", "repos/acme/web/issues/4/comments", "--method", "POST", "--raw-field", "body=- [ ] @alice \"x\"\n$HOME",
+    ])
+}
+
+@Test func checkingATaskKeepsEditsMadeOnGitHub() async throws {
+    let root = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    // Somebody added a line since the item was shown.
+    let (client, log) = try makeRecordingClient(directory: root, status: "200 OK", body: #"{"body":"New line\n- [ ] test"}"#)
+    let id = WorkItemID(repository: "acme/web", number: 4)
+
+    try await client.setTask(MarkdownTask(line: 0, text: "test"), done: true, in: id)
+    #expect(try recordedArguments(log).suffix(5) == [
+        "repos/acme/web/issues/4", "--method", "PATCH", "--raw-field", "body=New line\n- [x] test",
+    ])
+
+    let writes = try recordedArguments(log).filter { $0 == "PATCH" }.count
+    await #expect(throws: GitHubAPIError.taskNotFound) {
+        try await client.setTask(MarkdownTask(line: 0, text: "removed"), done: true, in: id)
+    }
+    try await client.setTask(MarkdownTask(line: 1, text: "test"), done: false, in: id)
+    #expect(try recordedArguments(log).filter { $0 == "PATCH" }.count == writes)
+}

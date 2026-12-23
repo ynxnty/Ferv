@@ -13,6 +13,11 @@ struct OverviewTab: View {
                     description
                     if !item.checks.isEmpty { ChecksCard(item: item) }
                     if !item.comments.isEmpty { activity }
+                    if let failure = model.changeFailures[item.id] {
+                        Label(failure, systemImage: "exclamationmark.triangle").font(.ui(12)).foregroundStyle(Palette.danger)
+                            .textSelection(.enabled)
+                    }
+                    CommentComposer(item: item.id)
                 }
                 .padding(24)
             }
@@ -44,7 +49,10 @@ struct OverviewTab: View {
                     Text(model.translate("No description provided.")).italic()
                         .font(.ui(12)).foregroundStyle(Palette.textFaint)
                 } else {
-                    MarkdownView(item.body)
+                    MarkdownView(item.body) { task, done in
+                        Task { await model.setTask(task, done: done, in: item.id) }
+                    }
+                    .disabled(!model.canChange(item.id))
                 }
             }
             .padding(16)

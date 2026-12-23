@@ -43,7 +43,17 @@ public enum GitHubAPIError: Error, Equatable, Sendable {
     case notInstalled
     case unauthorized
     case notFound
+    /// The checklist was edited on GitHub in the meantime.
+    case taskNotFound
     case server(String)
+}
+
+/// Changes issues and pull requests on GitHub.
+public protocol GitHubEditing: Sendable {
+    func addComment(_ body: String, to id: WorkItemID) async throws
+    /// Checks or clears a task in the current description, keeping edits made by others.
+    /// Throws `taskNotFound` without writing if the task cannot be identified any more.
+    func setTask(_ task: MarkdownTask, done: Bool, in id: WorkItemID) async throws
 }
 
 /// The GitHub boundary. `gh` detection and authentication specifics stay in `GitHubClient`.
