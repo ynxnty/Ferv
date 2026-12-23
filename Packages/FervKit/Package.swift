@@ -12,9 +12,11 @@ let package = Package(
         .library(name: "FervKit", targets: ["Domain", "DesignSystem"] + features + clients),
     ],
     targets: [
-        .target(name: "Domain"),
+        .target(name: "Domain", resources: [.process("Resources")]),
         .target(name: "DesignSystem"),
         .testTarget(name: "DomainTests", dependencies: ["Domain"]),
+        .testTarget(name: "PersistenceTests", dependencies: ["Domain", "Persistence"]),
+        .testTarget(name: "SettingsFeatureTests", dependencies: ["Domain", "DesignSystem", "SettingsFeature"]),
     ]
     + features.map { .target(name: $0, dependencies: ["Domain", "DesignSystem"]) }
     + clients.map { .target(name: $0, dependencies: ["Domain"]) }
