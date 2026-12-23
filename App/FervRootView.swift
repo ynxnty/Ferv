@@ -47,6 +47,9 @@ struct FervRootView: View {
             repositories.language = language
             workItems.language = language
         }
+        .task {
+            await repositories.refreshOpenCounts()
+        }
         .task(id: repositories.selectedRepositoryID) {
             let repository = repositories.selectedRepository
             workItems.setActiveRepository(repository)

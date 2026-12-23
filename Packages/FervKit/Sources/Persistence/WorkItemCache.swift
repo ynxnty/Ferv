@@ -1,71 +1,73 @@
 import Domain
 import Foundation
 
-/// Persists cached work items and sync metadata as JSON in `UserDefaults`.
-public struct UserDefaultsWorkItemCache: WorkItemCache {
-    private let defaults: UserDefaults
-    private let prefix: String
+/// Caches work items and sync metadata as JSON files. Pull request diffs are too large for `UserDefaults`.
+public struct FileWorkItemCache: WorkItemCache {
+    private let directory: URL
 
-    public init(defaults: UserDefaults = .standard, prefix: String = "ferv.workItems") {
-        self.defaults = defaults
-        self.prefix = prefix
+    public init(directory: URL = Self.defaultDirectory) {
+        self.directory = directory
+    }
+
+    public static var defaultDirectory: URL {
+        URL.cachesDirectory.appending(path: "Ferv/WorkItems", directoryHint: .isDirectory)
     }
 
     public func loadSummaries(for repository: String) -> [WorkItemSummary] {
-        store([WorkItemSummary].self, key: summariesKey(repository)).load(fallback: [])
+        load(at: folder(repository).appending(path: "summaries.json")) ?? []
     }
 
     public func saveSummaries(_ summaries: [WorkItemSummary], for repository: String) {
-        store([WorkItemSummary].self, key: summariesKey(repository)).save(summaries)
+        save(summaries, at: folder(repository).appending(path: "summaries.json"))
     }
 
     public func loadDetail(_ id: WorkItemID) -> WorkItemDetail? {
-        loadOptional(WorkItemDetail.self, key: detailKey(id))
+        load(at: detailFile(id))
     }
 
     public func saveDetail(_ detail: WorkItemDetail) {
-        store(WorkItemDetail.self, key: detailKey(detail.id)).save(detail)
+        save(detail, at: detailFile(detail.id))
     }
 
     public func loadSyncState(for repository: String) -> WorkItemSyncState {
-        store(WorkItemSyncState.self, key: syncKey(repository)).load(fallback: WorkItemSyncState())
+        load(at: folder(repository).appending(path: "sync.json")) ?? WorkItemSyncState()
     }
 
     public func saveSyncState(_ state: WorkItemSyncState, for repository: String) {
-        store(WorkItemSyncState.self, key: syncKey(repository)).save(state)
+        save(state, at: folder(repository).appending(path: "sync.json"))
     }
 
     public func loadRateLimitReset() -> Date? {
-        loadOptional(Date.self, key: "\(prefix).rateLimitReset")
+        load(at: rateLimitFile)
     }
 
     public func saveRateLimitReset(_ date: Date?) {
-        let storage = store(Date.self, key: "\(prefix).rateLimitReset")
         if let date {
-            storage.save(date)
+            save(date, at: rateLimitFile)
         } else {
-            defaults.removeObject(forKey: "\(prefix).rateLimitReset")
+            try? FileManager.default.removeItem(at: rateLimitFile)
         }
     }
 
-    private func store<Value: Codable>(_ type: Value.Type, key: String) -> UserDefaultsJSONStore<Value> {
-        UserDefaultsJSONStore(defaults: defaults, key: key)
+    private var rateLimitFile: URL { directory.appending(path: "rate-limit.json") }
+
+    private func detailFile(_ id: WorkItemID) -> URL {
+        folder(id.repository).appending(path: "detail-\(id.number).json")
     }
 
-    private func loadOptional<Value: Codable>(_ type: Value.Type, key: String) -> Value? {
-        guard let data = defaults.data(forKey: key) else { return nil }
+    /// `owner/name` maps to two folders, so repositories never share files.
+    private func folder(_ repository: String) -> URL {
+        directory.appending(path: "repositories").appending(path: repository.lowercased())
+    }
+
+    private func load<Value: Decodable>(at url: URL) -> Value? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
         return try? JSONDecoder().decode(Value.self, from: data)
     }
 
-    private func summariesKey(_ repository: String) -> String {
-        "\(prefix).summaries.\(repository.lowercased())"
-    }
-
-    private func detailKey(_ id: WorkItemID) -> String {
-        "\(prefix).detail.\(id.repository.lowercased()).\(id.number)"
-    }
-
-    private func syncKey(_ repository: String) -> String {
-        "\(prefix).sync.\(repository.lowercased())"
+    private func save(_ value: some Encodable, at url: URL) {
+        guard let data = try? JSONEncoder().encode(value) else { return }
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: url, options: .atomic)
     }
 }

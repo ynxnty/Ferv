@@ -344,3 +344,51 @@ private func makeDetail(number: Int, repository: String = "acme/web", title: Str
 
     #expect(model.failureReason == "オフラインです。最後に同期した内容を表示しています。")
 }
+
+@MainActor
+@Test func manualRefreshStillRunsDuringRateLimit() async {
+    let repository = Repository(fullName: "acme/web", localPath: "/tmp/web")
+    let cache = InMemoryWorkItemCache()
+    let reset = Date(timeIntervalSince1970: 1_000)
+    let fake = FakeGitHub(itemsResult: .failure(.rateLimited(until: reset)))
+    let clock = TestClock(Date(timeIntervalSince1970: 500))
+    let model = WorkItemModel(github: fake, cache: cache, now: clock.callAsFunction)
+    model.setActiveRepository(repository)
+
+    await model.sync(repository: repository, trigger: .periodic)
+    #expect(await fake.itemCalls.count == 1)
+    await model.sync(repository: repository, trigger: .periodic)
+    #expect(await fake.itemCalls.count == 1)
+
+    await fake.setItemsResult(.success([makeSummary(number: 3)]))
+    await model.sync(repository: repository, trigger: .manual)
+
+    #expect(await fake.itemCalls.count == 2)
+    #expect(model.syncFailure == nil)
+    #expect(model.rateLimitedUntil == nil)
+    #expect(model.summaries.map(\.id.number) == [3])
+}
+
+@MainActor
+@Test func expiredRateLimitFailureIsClearedFromCache() async {
+    let repository = Repository(fullName: "acme/web", localPath: "/tmp/web")
+    let reset = Date(timeIntervalSince1970: 1_000)
+    let cache = InMemoryWorkItemCache()
+    cache.saveRateLimitReset(reset)
+    cache.saveSyncState(WorkItemSyncState(lastFailure: .rateLimited(until: reset)), for: repository.fullName)
+    let fake = FakeGitHub(itemsResult: .success([makeSummary(number: 1)]))
+    await fake.blockNextFetchCall()
+    let clock = TestClock(Date(timeIntervalSince1970: 1_001))
+    let model = WorkItemModel(github: fake, cache: cache, now: clock.callAsFunction)
+    model.setActiveRepository(repository)
+
+    let first = Task { @MainActor in
+        await model.sync(repository: repository, trigger: .periodic)
+    }
+    await fake.waitUntilFetchStarted()
+    await model.sync(repository: repository, trigger: .periodic)
+    #expect(cache.loadSyncState(for: repository.fullName).lastFailure == nil)
+    #expect(cache.loadRateLimitReset() == nil)
+    await fake.releaseBlockedFetch()
+    await first.value
+}

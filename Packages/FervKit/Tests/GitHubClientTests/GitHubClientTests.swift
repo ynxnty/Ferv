@@ -363,6 +363,23 @@ private func makeFixtureClient(
     #expect(openPR?.labels.map(\.name) == ["ui"])
 }
 
+@Test func itemsRepeatedAcrossPagesAreListedOnce() async throws {
+    let root = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let issue = """
+    {"number":7,"title":"Fix","state":"open","user":{"login":"bob"},"labels":[],"updated_at":"2026-12-22T10:00:00Z","pull_request":{}}
+    """
+    let pull = """
+    {"number":7,"title":"Fix","state":"open","user":{"login":"bob"},"labels":[],"updated_at":"2026-12-22T10:00:00Z","head":{"ref":"fix"},"base":{"ref":"main"}}
+    """
+    let client = try makeFixtureClient(directory: root, [
+        (path: "repos/acme/web/issues", file: "issues.json", json: "[\(issue),\(issue)]"),
+        (path: "repos/acme/web/pulls", file: "pulls.json", json: "[\(pull),\(pull)]"),
+    ])
+
+    #expect(try await client.fetchWorkItems(in: "acme/web").map(\.id.number) == [7])
+}
+
 @Test func fetchesAnIssueWithCommentsAndLinkedItems() async throws {
     let root = try makeTempDirectory()
     defer { try? FileManager.default.removeItem(at: root) }
@@ -415,6 +432,9 @@ private func makeFixtureClient(
     [
       {"user":{"login":"dave"},"state":"APPROVED","submitted_at":"2026-12-22T10:00:00Z"},
       {"user":{"login":"dave"},"state":"CHANGES_REQUESTED","submitted_at":"2026-12-22T09:00:00Z"},
+      {"user":{"login":"dave"},"state":"COMMENTED","submitted_at":"2026-12-22T12:00:00Z"},
+      {"user":{"login":"bob"},"state":"COMMENTED","submitted_at":"2026-12-22T12:30:00Z"},
+      {"user":{"login":"carol"},"state":"APPROVED","submitted_at":"2026-12-20T12:00:00Z"},
       {"user":{"login":"erin"},"state":"CHANGES_REQUESTED","submitted_at":"2026-12-22T11:00:00Z"}
     ]
     """

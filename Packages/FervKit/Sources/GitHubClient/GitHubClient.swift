@@ -89,7 +89,7 @@ public struct GitHubClient: GitHub {
     public func fetchWorkItems(in repository: String) async throws -> [WorkItemSummary] {
         let issues: [IssueListItem] = try await paginated("repos/\(repository)/issues?state=all")
         let pulls: [PullListItem] = try await paginated("repos/\(repository)/pulls?state=all")
-        let pullInfo = Dictionary(uniqueKeysWithValues: pulls.map { ($0.number, $0) })
+        let pullInfo = Dictionary(pulls.map { ($0.number, $0) }, uniquingKeysWith: { first, _ in first })
 
         var result: [WorkItemSummary] = []
         var seenPullNumbers: Set<Int> = []
@@ -148,7 +148,9 @@ public struct GitHubClient: GitHub {
                 targetBranch: pull.base.ref
             ))
         }
-        return result
+        // An item that moves between pages while they are fetched can appear twice.
+        var seen: Set<WorkItemID> = []
+        return result.filter { seen.insert($0.id).inserted }
     }
 
     public func fetchWorkItemDetail(_ id: WorkItemID) async throws -> WorkItemDetail {
@@ -236,7 +238,11 @@ public struct GitHubClient: GitHub {
             targetBranch: pull.base.ref,
             url: pull.htmlUrl ?? "",
             ciStatus: ciStatus(checkRuns: checkRuns, combinedStatus: combinedStatus),
-            reviewers: reviewers(from: pull.requestedReviewers ?? [], reviews: reviews),
+            reviewers: reviewers(
+                from: pull.requestedReviewers ?? [],
+                reviews: reviews,
+                author: pull.user?.login
+            ),
             commits: commits.map { commit in
                 WorkItemCommit(
                     sha: commit.sha,
@@ -280,7 +286,7 @@ public struct GitHubClient: GitHub {
         return .passed
     }
 
-    private func reviewers(from requested: [LoginUser], reviews: [ReviewDTO]) -> [WorkItemReviewer] {
+    private func reviewers(from requested: [LoginUser], reviews: [ReviewDTO], author: String?) -> [WorkItemReviewer] {
         var order: [String] = []
         var verdicts: [String: WorkItemReviewVerdict] = [:]
 
@@ -294,7 +300,10 @@ public struct GitHubClient: GitHub {
             .filter { $0.submittedAt != nil }
             .sorted { ($0.submittedAt ?? .distantPast) < ($1.submittedAt ?? .distantPast) }
         for review in sortedReviews {
-            guard let login = review.user?.login else { continue }
+            // A requested reviewer is pending again, whatever they answered before.
+            guard let login = review.user?.login, login != author,
+                  !requested.contains(where: { $0.login == login })
+            else { continue }
             if verdicts[login] == nil { order.append(login) }
             switch review.state.uppercased() {
             case "APPROVED":
@@ -304,7 +313,8 @@ public struct GitHubClient: GitHub {
             case "DISMISSED":
                 verdicts[login] = .pending
             default:
-                verdicts[login] = .pending
+                // A comment does not withdraw an earlier verdict.
+                verdicts[login] = verdicts[login] ?? .pending
             }
         }
         return order.compactMap { login in

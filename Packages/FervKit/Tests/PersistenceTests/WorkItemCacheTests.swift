@@ -3,15 +3,14 @@ import Foundation
 import Persistence
 import Testing
 
-private func makeDefaults() -> (UserDefaults, String) {
-    let suite = "ferv.work-item-cache-tests.\(UUID().uuidString)"
-    return (UserDefaults(suiteName: suite)!, suite)
+private func makeDirectory() -> URL {
+    FileManager.default.temporaryDirectory.appending(path: "ferv-work-item-cache-tests-\(UUID().uuidString)")
 }
 
 @Test func summariesRoundTripPerRepository() {
-    let (defaults, suite) = makeDefaults()
-    defer { defaults.removePersistentDomain(forName: suite) }
-    let cache = UserDefaultsWorkItemCache(defaults: defaults)
+    let directory = makeDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let cache = FileWorkItemCache(directory: directory)
     let summary = WorkItemSummary(
         id: WorkItemID(repository: "acme/web", number: 3),
         kind: .issue,
@@ -29,20 +28,22 @@ private func makeDefaults() -> (UserDefaults, String) {
     #expect(cache.loadSummaries(for: "acme/api").isEmpty)
 }
 
-@Test func corruptSummaryCacheFallsBackToEmpty() {
-    let (defaults, suite) = makeDefaults()
-    defer { defaults.removePersistentDomain(forName: suite) }
-    defaults.set(Data("not json".utf8), forKey: "ferv.workItems.summaries.acme/web")
+@Test func corruptSummaryCacheFallsBackToEmpty() throws {
+    let directory = makeDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let folder = directory.appending(path: "repositories/acme/web")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try Data("not json".utf8).write(to: folder.appending(path: "summaries.json"))
 
-    let cache = UserDefaultsWorkItemCache(defaults: defaults)
+    let cache = FileWorkItemCache(directory: directory)
 
     #expect(cache.loadSummaries(for: "acme/web").isEmpty)
 }
 
 @Test func detailsAreCachedByRepositoryAndNumber() {
-    let (defaults, suite) = makeDefaults()
-    defer { defaults.removePersistentDomain(forName: suite) }
-    let cache = UserDefaultsWorkItemCache(defaults: defaults)
+    let directory = makeDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let cache = FileWorkItemCache(directory: directory)
     let webDetail = WorkItemDetail(
         id: WorkItemID(repository: "acme/web", number: 7),
         kind: .pullRequest,
@@ -73,9 +74,9 @@ private func makeDefaults() -> (UserDefaults, String) {
 }
 
 @Test func syncStateAndRateLimitResetRoundTrip() {
-    let (defaults, suite) = makeDefaults()
-    defer { defaults.removePersistentDomain(forName: suite) }
-    let cache = UserDefaultsWorkItemCache(defaults: defaults)
+    let directory = makeDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let cache = FileWorkItemCache(directory: directory)
     let state = WorkItemSyncState(
         lastSyncedAt: Date(timeIntervalSince1970: 500),
         lastFailure: .rateLimited(until: Date(timeIntervalSince1970: 600))

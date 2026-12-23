@@ -103,14 +103,15 @@ public final class WorkItemModel {
         let current = now()
         if let until = rateLimitedUntil {
             if current < until {
-                if activeRepository?.id == repository.id {
-                    syncFailure = .rateLimited(until: until)
+                if trigger.isAutomatic {
+                    if activeRepository?.id == repository.id {
+                        syncFailure = .rateLimited(until: until)
+                    }
+                    return
                 }
-                return
+            } else {
+                clearExpiredRateLimit(for: repository)
             }
-            rateLimitedUntil = nil
-            cache.saveRateLimitReset(nil)
-            if case .rateLimited = syncFailure { syncFailure = nil }
         }
 
         let repositoryID = repository.id
@@ -130,6 +131,10 @@ public final class WorkItemModel {
             state.lastSyncedAt = now()
             state.lastFailure = nil
             cache.saveSyncState(state, for: repository.fullName)
+            if rateLimitedUntil != nil {
+                rateLimitedUntil = nil
+                cache.saveRateLimitReset(nil)
+            }
 
             if activeRepository?.id == repositoryID {
                 summaries = items
@@ -137,30 +142,45 @@ public final class WorkItemModel {
                 syncFailure = nil
             }
         } catch {
-            let failure = Self.failure(from: error)
-            var state = cache.loadSyncState(for: repository.fullName)
-            state.lastFailure = failure
-            cache.saveSyncState(state, for: repository.fullName)
-
-            if activeRepository?.id == repositoryID {
-                syncFailure = failure
-            }
-            if case .rateLimited(let until) = failure {
-                rateLimitedUntil = until
-                cache.saveRateLimitReset(until)
-            }
+            commitSyncFailure(Self.failure(from: error), for: repository.fullName)
         }
     }
 
-    /// Opens an item using its cache immediately, then refreshes the repository and the detail.
+    private func clearExpiredRateLimit(for repository: Repository) {
+        rateLimitedUntil = nil
+        cache.saveRateLimitReset(nil)
+        if case .rateLimited = syncFailure { syncFailure = nil }
+        var state = cache.loadSyncState(for: repository.fullName)
+        if case .rateLimited = state.lastFailure {
+            state.lastFailure = nil
+            cache.saveSyncState(state, for: repository.fullName)
+        }
+    }
+
+    private func commitSyncFailure(_ failure: WorkItemSyncFailure, for repository: String) {
+        var state = cache.loadSyncState(for: repository)
+        state.lastFailure = failure
+        cache.saveSyncState(state, for: repository)
+
+        if activeRepository?.id == repository.lowercased() {
+            syncFailure = failure
+        }
+        if case .rateLimited(let until) = failure {
+            rateLimitedUntil = until
+            cache.saveRateLimitReset(until)
+        }
+    }
+
+    /// Opens an item using its cache immediately, then refreshes the detail and the repository.
     public func openItem(_ id: WorkItemID) async {
         selectedItemID = id
         detail = cache.loadDetail(id)
+        isLoadingDetail = loadingDetails.contains(id)
+        await fetchDetail(id)
         if let repository = activeRepository,
            repository.id == id.repository.lowercased() {
             await sync(repository: repository, trigger: .itemOpened)
         }
-        await fetchDetail(id)
     }
 
     private func fetchDetail(_ id: WorkItemID) async {
@@ -179,17 +199,7 @@ public final class WorkItemModel {
             updateSummary(from: fetched)
             if selectedItemID == id { detail = fetched }
         } catch {
-            let failure = Self.failure(from: error)
-            if activeRepository?.id == id.repository.lowercased() {
-                syncFailure = failure
-            }
-            if case .rateLimited(let until) = failure {
-                rateLimitedUntil = until
-                cache.saveRateLimitReset(until)
-            }
-            var state = cache.loadSyncState(for: id.repository)
-            state.lastFailure = failure
-            cache.saveSyncState(state, for: id.repository)
+            commitSyncFailure(Self.failure(from: error), for: id.repository)
         }
     }
 

@@ -28,7 +28,7 @@ struct FervApp: App {
         ))
         _workItems = State(initialValue: WorkItemModel(
             github: github,
-            cache: UserDefaultsWorkItemCache()
+            cache: FileWorkItemCache()
         ))
     }
 
