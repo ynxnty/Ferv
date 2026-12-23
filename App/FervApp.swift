@@ -15,7 +15,7 @@ struct FervApp: App {
         WindowGroup("Ferv") {
             FervRootView()
                 .environment(settings)
-                .preferredColorScheme(settings.settings.appearance.colorScheme)
+                .preferredColorScheme(settings.colorScheme)
                 .frame(minWidth: 1100, minHeight: 680)
         }
         .defaultSize(width: 1440, height: 900)

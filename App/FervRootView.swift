@@ -32,7 +32,7 @@ struct FervRootView: View {
                     .buttonStyle(PrimaryButtonStyle())
 
                     Button { model.toggleAppearance() } label: {
-                        Label(model.translate("Toggle theme"), systemImage: model.settings.appearance == .dark ? "sun.max" : "moon")
+                        Label(model.translate("Toggle theme"), systemImage: model.isDark ? "sun.max" : "moon")
                     }
                     .buttonStyle(SecondaryButtonStyle())
                 }
@@ -44,7 +44,7 @@ struct FervRootView: View {
         .sheet(isPresented: $settingsOpen) {
             SettingsSheet()
                 .environment(model)
-                .preferredColorScheme(model.settings.appearance.colorScheme)
+                .preferredColorScheme(model.colorScheme)
         }
     }
 }

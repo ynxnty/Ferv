@@ -5,20 +5,15 @@ import SwiftUI
 public struct SettingsSheet: View {
     @Environment(SettingsModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @State private var tab: Tab = .general
 
     public init() {}
-
-    enum Tab: String {
-        case general
-    }
 
     public var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(model.translate("Devin CLI & Prompt Templates")).font(.ui(14, .semibold)).foregroundStyle(Palette.text)
-                    Text(model.translate("Configure Devin CLI authentication, execution defaults, and prompts."))
+                    Text(model.translate("Settings")).font(.ui(14, .semibold)).foregroundStyle(Palette.text)
+                    Text(model.translate("Choose the app's language and appearance."))
                         .font(.ui(12)).foregroundStyle(Palette.textMuted)
                 }
                 Spacer()
@@ -27,26 +22,11 @@ public struct SettingsSheet: View {
             .padding(.horizontal, 20).padding(.vertical, 16)
             Divider()
 
-            HStack(spacing: 16) {
-                tabButton(.general, model.translate("General"))
-                Spacer()
-            }
-            .padding(.horizontal, 20).padding(.top, 10)
-            .background(Palette.surfaceMuted)
-            Divider()
-
             ScrollView {
-                Group {
-                    switch tab {
-                    case .general: GeneralSettings()
-                    }
-                }
-                .padding(20)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .id(tab)
-                .transition(.opacity)
+                GeneralSettings()
+                    .padding(20)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .animation(.easeOut(duration: 0.15), value: tab)
 
             Divider()
             HStack {
@@ -60,18 +40,6 @@ public struct SettingsSheet: View {
         }
         .frame(width: 880, height: 640)
         .background(Palette.surface)
-    }
-
-    private func tabButton(_ id: Tab, _ title: String) -> some View {
-        Button { tab = id } label: {
-            VStack(spacing: 8) {
-                Text(title).font(.ui(12, .medium)).foregroundStyle(tab == id ? Palette.text : Palette.textMuted)
-                Rectangle().fill(tab == id ? Palette.text : .clear).frame(height: 2)
-            }
-            .fixedSize()
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 }
 
