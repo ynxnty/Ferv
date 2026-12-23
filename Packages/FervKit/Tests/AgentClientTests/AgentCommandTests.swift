@@ -33,6 +33,7 @@ private func profile(
 
     #expect(command.executable == "devin")
     #expect(command.arguments == [
+        "--process-model", "in-process",
         "--model", "swe-2.1",
         "--permission-mode", "normal",
         "--prompt-file", "/tmp/prompt.md",
@@ -50,6 +51,7 @@ private func profile(
     )
 
     #expect(command.arguments == [
+        "--process-model", "in-process",
         "--model", "my model; rm -rf /",
         "--prompt-file", "/tmp/my prompt; $(whoami).md",
     ])
@@ -61,7 +63,7 @@ private func profile(
         promptFile: "/tmp/p.md",
         executablePath: nil
     )
-    #expect(command.arguments == ["--model=swe-2.1", "--prompt-file", "/tmp/p.md"])
+    #expect(command.arguments == ["--process-model", "in-process", "--model=swe-2.1", "--prompt-file", "/tmp/p.md"])
 }
 
 @Test func autonomousAddsSandboxOnce() {
@@ -91,5 +93,5 @@ private func profile(
         promptFile: "/tmp/p.md",
         executablePath: "/Applications/Devin.app/devin"
     )
-    #expect(command.preview == "/Applications/Devin.app/devin --model 'my model' --permission-mode normal --prompt-file /tmp/p.md")
+    #expect(command.preview == "/Applications/Devin.app/devin --process-model in-process --model 'my model' --permission-mode normal --prompt-file /tmp/p.md")
 }

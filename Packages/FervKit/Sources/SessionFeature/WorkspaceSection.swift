@@ -5,6 +5,7 @@ import SwiftUI
 /// The worktrees of an item, shown in the metadata sidebar of its details.
 public struct WorkspaceSection: View {
     @Environment(WorktreeModel.self) private var model
+    @Environment(SessionModel.self) private var sessions
     private let item: WorkItemID
     private let repository: Repository
 
@@ -34,6 +35,13 @@ public struct WorkspaceSection: View {
                 .help(worktree.path)
             Label(worktree.branch, systemImage: "arrow.triangle.branch")
                 .font(.mono(10)).foregroundStyle(Palette.textMuted).lineLimit(1)
+            if let session = sessions.sessions[worktree.itemID], session.worktree.path == worktree.path {
+                HStack(spacing: 5) {
+                    SessionStatusDot(status: session.status)
+                    Text(verbatim: "\(session.profile.name) · \(session.profile.model)")
+                }
+                .font(.mono(10)).foregroundStyle(Palette.textMuted)
+            }
             if let failure = model.removalFailures[worktree.path] {
                 Text(failure).font(.ui(11)).foregroundStyle(Palette.danger)
                     .fixedSize(horizontal: false, vertical: true)
@@ -44,7 +52,8 @@ public struct WorkspaceSection: View {
                 Label(model.translate("Remove worktree"), systemImage: "trash").font(.ui(11))
             }
             .buttonStyle(DangerLinkStyle())
-            .disabled(model.isRemoving(worktree))
+            .disabled(model.isRemoving(worktree) || sessions.isInUse(worktree))
+            .help(sessions.isInUse(worktree) ? model.translate("End the session before removing its worktree.") : "")
             .padding(.top, 2)
         }
         .padding(10)

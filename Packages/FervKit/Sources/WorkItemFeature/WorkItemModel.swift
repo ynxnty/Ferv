@@ -98,6 +98,7 @@ public final class WorkItemModel {
 
     /// Shows the cached content for a repository and resets the current selection.
     public func setActiveRepository(_ repository: Repository?) {
+        guard repository != activeRepository else { return }
         activeRepository = repository
         selectedItemID = nil
         detail = nil
@@ -212,6 +213,12 @@ public final class WorkItemModel {
            repository.id == id.repository.lowercased() {
             await sync(repository: repository, trigger: .itemOpened)
         }
+    }
+
+    /// Opens an item wherever it is, adjusting the list so that the item appears in it.
+    public func reveal(_ id: WorkItemID, in repository: Repository) async {
+        setActiveRepository(repository)
+        await openLinkedItem(WorkItemReference(repository: id.repository, number: id.number))
     }
 
     /// Follows a link to another item, showing it in the list as well when it belongs to this repository.

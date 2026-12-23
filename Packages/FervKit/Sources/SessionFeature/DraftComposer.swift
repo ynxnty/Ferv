@@ -31,6 +31,7 @@ struct DraftComposer: View {
             Divider()
             footer(blocker)
         }
+        .disabled(model.launching.contains(draft.itemID))
         .card()
         .confirmationDialog(
             model.translate("Replace your edited prompt?"),
@@ -165,13 +166,28 @@ struct DraftComposer: View {
 
     private func footer(_ blocker: SessionModel.RunBlocker?) -> some View {
         HStack(spacing: 12) {
-            Button(model.translate("Discard")) { model.discardDraft(draft.itemID) }
+            Button(model.translate(model.sessions[draft.itemID] == nil ? "Discard" : "Cancel")) { model.discardDraft(draft.itemID) }
                 .buttonStyle(SecondaryButtonStyle())
             Spacer()
-            if let blocker {
-                Text(model.message(for: blocker, branch: draft.branch))
-                    .font(.ui(11)).foregroundStyle(Palette.danger)
+            if let problem = blocker.map({ model.message(for: $0, branch: draft.branch) }) ?? model.launchFailures[draft.itemID] {
+                Text(problem)
+                    .font(.ui(11)).foregroundStyle(Palette.danger).textSelection(.enabled)
+                    .lineLimit(3).help(problem)
             }
+            Button { Task { await model.run(draft.itemID, in: repository) } } label: {
+                HStack(spacing: 6) {
+                    if model.launching.contains(draft.itemID) {
+                        ProgressView().controlSize(.mini)
+                    } else {
+                        Image(systemName: "play.fill").font(.ui(10))
+                    }
+                    Text(model.translate("Run Session"))
+                    Text(verbatim: "⌘↵").font(.mono(10)).opacity(0.75)
+                }
+            }
+            .buttonStyle(PrimaryButtonStyle())
+            .keyboardShortcut(.return, modifiers: .command)
+            .disabled(blocker != nil)
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
         .background(Palette.surfaceMuted)

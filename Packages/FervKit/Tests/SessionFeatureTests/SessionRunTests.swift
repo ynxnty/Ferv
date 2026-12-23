@@ -1,0 +1,217 @@
+import Domain
+import Foundation
+import SessionFeature
+import Testing
+
+final class FakeProcess: TerminalProcess, @unchecked Sendable {
+    let events: AsyncStream<TerminalEvent>
+    let continuation: AsyncStream<TerminalEvent>.Continuation
+    private let lock = NSLock()
+    private var _sent: [Data] = []
+    private var _terminated = false
+
+    init() { (events, continuation) = AsyncStream.makeStream() }
+
+    var sent: [Data] { lock.withLock { _sent } }
+    var terminated: Bool { lock.withLock { _terminated } }
+
+    func send(_ input: Data) { lock.withLock { _sent.append(input) } }
+    func resize(to size: TerminalSize) {}
+    func terminate() async {
+        lock.withLock { _terminated = true }
+        exit(.signal(9))
+    }
+
+    func print(_ text: String) { continuation.yield(.output(Data(text.utf8))) }
+    func exit(_ exit: TerminalExit) {
+        continuation.yield(.exit(exit))
+        continuation.finish()
+    }
+}
+
+/// Understands one signal per output: the name of the state.
+struct FakeSignalReader: AgentSignalReader {
+    mutating func read(_ output: Data) -> [AgentSignal] {
+        let signals: [String: AgentSignal] = [
+            "<idle>": .idle, "<working>": .working, "<approval>": .waitingForApproval, "<question>": .waitingForAnswer, "<done>": .done,
+        ]
+        return signals[String(decoding: output, as: UTF8.self)].map { [$0] } ?? []
+    }
+}
+
+final class FakeAgent: AgentRunner, @unchecked Sendable {
+    var executable: String? = "/bin/devin"
+    var failure: GitError?
+    private(set) var launches: [AgentLaunch] = []
+    private(set) var processes: [FakeProcess] = []
+
+    func locateExecutable(preferredPath: String?) async -> String? { executable }
+    func start(_ launch: AgentLaunch) throws -> any TerminalProcess {
+        if let failure { throw failure }
+        launches.append(launch)
+        processes.append(FakeProcess())
+        return processes.last!
+    }
+    func signalReader() -> any AgentSignalReader { FakeSignalReader() }
+    func keys(for approval: AgentApproval) -> Data { Data(approval == .approve ? "\r".utf8 : "\u{1B}".utf8) }
+}
+
+@MainActor
+struct RunFixture {
+    let agent = FakeAgent()
+    let git = FakeWorktrees()
+    let worktrees: WorktreeModel
+    let model: SessionModel
+
+    init() {
+        worktrees = WorktreeModel(git: git, store: InMemoryWorktreeStore())
+        model = SessionModel(
+            settings: Settings(), worktrees: worktrees, git: git, agent: agent, draftStore: InMemoryDraftStore()
+        )
+    }
+
+    /// Assigns and runs an issue.
+    func run(_ issue: WorkItemDetail = makeIssue()) async throws -> (LiveSession, FakeProcess) {
+        await model.openDraft(for: issue, in: web)
+        await model.run(issue.id, in: web)
+        return (try #require(model.sessions[issue.id]), try #require(agent.processes.last))
+    }
+}
+
+/// Waits until the main actor has processed the events sent so far.
+@MainActor
+func eventually(_ condition: @MainActor () -> Bool) async {
+    for _ in 0..<500 where !condition() { try? await Task.sleep(for: .milliseconds(2)) }
+    #expect(condition())
+}
+
+@MainActor
+@Test func runningCreatesTheWorktreeAndLaunchesTheCLIInIt() async throws {
+    let fixture = RunFixture()
+    let (session, _) = try await fixture.run()
+
+    let launch = try #require(fixture.agent.launches.first)
+    #expect(launch.directory == "/tmp/web/.worktrees/issue-4")
+    #expect(launch.executablePath == "/bin/devin")
+    #expect(launch.prompt.contains("Implement Issue #4"))
+    #expect(session.worktree.branch == "feat/issue-4")
+    #expect(session.status == .unknown)
+    #expect(fixture.model.drafts[item] == nil)
+    #expect(fixture.model.liveSessions.map(\.id) == [session.id])
+    #expect(fixture.model.isInUse(session.worktree))
+}
+
+@MainActor
+@Test func statusFollowsTheSignalsUntilTheProcessExits() async throws {
+    let (session, process) = try await RunFixture().run()
+
+    process.print("<idle>")
+    await eventually { session.status == .ready }
+    process.print("<working>")
+    await eventually { session.status == .running }
+    process.print("<approval>")
+    await eventually { session.status == .waitingForApproval }
+    process.print("<idle>")
+    await eventually { session.status == .ready }
+    process.print("<working>")
+    process.exit(.code(1))
+    await eventually { session.status == .stopped }
+    #expect(session.exit == .code(1))
+    #expect(session.failed)
+}
+
+@MainActor
+@Test func approvalButtonsAreSafe() async throws {
+    let (session, process) = try await RunFixture().run()
+    session.answer(.approve)
+    session.answer(.deny)
+    #expect(process.sent.isEmpty)
+
+    process.print("<approval>")
+    await eventually { session.canApprove }
+    // The emulator answers questions from the CLI without the user doing anything.
+    session.typed("\u{1B}[12;40R")
+    session.typed("\u{1B}[O")
+    #expect(session.canApprove)
+
+    session.answer(.approve)
+    session.answer(.approve)
+    #expect(process.sent.filter { $0 == Data("\r".utf8) }.count == 1)
+
+    process.print("<working>")
+    process.print("<approval>")
+    await eventually { session.canApprove }
+    session.typed("\u{1B}[B")
+    #expect(!session.canApprove)
+    let count = process.sent.count
+    session.answer(.approve)
+    #expect(process.sent.count == count)
+    session.answer(.deny)
+    #expect(process.sent.last == Data([0x1B]))
+
+    process.print("<question>")
+    await eventually { session.status == .waitingForAnswer }
+    session.answer(.approve)
+    session.answer(.deny)
+    #expect(process.sent.count == count + 1)
+}
+
+@MainActor
+@Test func parallelSessionsDoNotMix() async throws {
+    let fixture = RunFixture()
+    let (first, firstProcess) = try await fixture.run()
+    let (second, secondProcess) = try await fixture.run(makeIssue(number: 5))
+
+    firstProcess.print("first output")
+    secondProcess.print("second output")
+    firstProcess.print("<approval>")
+    secondProcess.print("<done>")
+    await eventually { first.status == .waitingForApproval && second.status == .completed }
+
+    #expect(first.screenText.contains("first output"))
+    #expect(!first.screenText.contains("second output"))
+    #expect(second.screenText.contains("second output"))
+    #expect(first.worktree.path != second.worktree.path)
+    #expect(fixture.model.liveSessions.count == 2)
+}
+
+@MainActor
+@Test func reassigningKeepsTheOldSessionUntilTheNewOneRuns() async throws {
+    let fixture = RunFixture()
+    let (old, oldProcess) = try await fixture.run()
+
+    await fixture.model.openDraft(for: makeIssue(), in: web)
+    #expect(fixture.model.drafts[item]?.reusedWorktreePath == old.worktree.path)
+    fixture.model.discardDraft(item)
+    #expect(fixture.model.sessions[item]?.id == old.id)
+    #expect(!oldProcess.terminated)
+
+    let (new, _) = try await fixture.run()
+    #expect(oldProcess.terminated)
+    #expect(new.id != old.id)
+    #expect(new.worktree == old.worktree)
+    #expect(fixture.model.liveSessions.map(\.id) == [new.id])
+    #expect(!old.failed)
+}
+
+@MainActor
+@Test func aFailedLaunchKeepsTheDraftAndItsWorktree() async throws {
+    let fixture = RunFixture()
+    fixture.agent.executable = nil
+    await fixture.model.openDraft(for: makeIssue(), in: web)
+    await fixture.model.run(item, in: web)
+    #expect(fixture.model.launchFailures[item] == "Devin CLI was not found. Check its path in Settings.")
+    #expect(fixture.worktrees.worktrees.isEmpty)
+
+    fixture.agent.executable = "/bin/devin"
+    fixture.agent.failure = .failed("posix_spawn failed")
+    await fixture.model.run(item, in: web)
+    #expect(fixture.model.launchFailures[item] == "posix_spawn failed")
+    #expect(fixture.model.sessions.isEmpty)
+
+    fixture.agent.failure = nil
+    await fixture.model.run(item, in: web)
+    #expect(fixture.model.sessions[item] != nil)
+    #expect(fixture.model.launchFailures[item] == nil)
+    #expect(fixture.worktrees.worktrees.count == 1)
+}

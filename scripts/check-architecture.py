@@ -21,7 +21,7 @@ ALLOWED = {
     "DesignSystem": set(),
     "RepositoryFeature": FEATURE,
     "WorkItemFeature": FEATURE,
-    "SessionFeature": FEATURE,
+    "SessionFeature": FEATURE | {"SwiftTerm"},
     "BoardFeature": FEATURE,
     "SettingsFeature": FEATURE,
     "GitHubClient": CLIENT,

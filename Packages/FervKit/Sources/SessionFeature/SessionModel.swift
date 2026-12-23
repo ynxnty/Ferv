@@ -2,7 +2,7 @@ import Domain
 import Foundation
 import Observation
 
-/// Prepares Sessions for issues and pull requests.
+/// Prepares and runs Sessions for issues and pull requests.
 @MainActor
 @Observable
 public final class SessionModel {
@@ -24,17 +24,28 @@ public final class SessionModel {
     }
 
     public private(set) var drafts: [WorkItemID: SessionDraft]
+    /// The latest Session of each item. A draft can exist next to it while re-assigning.
+    public private(set) var sessions: [WorkItemID: LiveSession] = [:]
+    /// Items whose worktree and CLI are being prepared.
+    public private(set) var launching: Set<WorkItemID> = []
+    /// Why the last attempt to run an item's draft failed.
+    public private(set) var launchFailures: [WorkItemID: String] = [:]
     /// Local branch names by repository, to find conflicts before running.
     private var branches: [Repository.ID: Set<String>] = [:]
 
     private let worktrees: WorktreeModel
     private let git: any GitWorktrees
+    private let agent: any AgentRunner
     private let draftStore: any SessionDraftStore
 
-    public init(settings: Settings, worktrees: WorktreeModel, git: any GitWorktrees, draftStore: any SessionDraftStore) {
+    public init(
+        settings: Settings, worktrees: WorktreeModel, git: any GitWorktrees, agent: any AgentRunner,
+        draftStore: any SessionDraftStore
+    ) {
         self.settings = settings
         self.worktrees = worktrees
         self.git = git
+        self.agent = agent
         self.draftStore = draftStore
         drafts = Dictionary(draftStore.load().map { ($0.itemID, $0) }, uniquingKeysWith: { first, _ in first })
         regenerateUntouchedPrompts()
@@ -84,8 +95,11 @@ public final class SessionModel {
         saveDrafts()
     }
 
+    /// Discards the draft. A Session it was going to replace is shown again.
     public func discardDraft(_ id: WorkItemID) {
+        guard !launching.contains(id) else { return }
         drafts[id] = nil
+        launchFailures[id] = nil
         saveDrafts()
     }
 
@@ -165,6 +179,64 @@ public final class SessionModel {
 
     public func refreshBranches(in repository: Repository) async {
         if let names = try? await git.branches(in: repository) { branches[repository.id] = names }
+    }
+
+    // MARK: - Running
+
+    /// Sessions whose CLI is running, newest first.
+    public var liveSessions: [LiveSession] {
+        sessions.values.filter(\.isLive).sorted { $0.startedAt > $1.startedAt }
+    }
+
+    public func isInUse(_ worktree: SavedWorktree) -> Bool {
+        launching.contains(worktree.itemID) || sessions.values.contains { $0.isLive && $0.worktree.path == worktree.path }
+    }
+
+    /// Prepares the worktree and launches the CLI. The draft stays if anything fails.
+    public func run(_ id: WorkItemID, in repository: Repository) async {
+        await refreshBranches(in: repository)
+        guard let draft = drafts[id], runBlocker(for: draft, in: repository) == nil,
+              launching.insert(id).inserted else { return }
+        defer { launching.remove(id) }
+        launchFailures[id] = nil
+        do {
+            guard let executable = await agent.locateExecutable(preferredPath: draft.profile.binary) else {
+                launchFailures[id] = translate("{{name}} was not found. Check its path in Settings.", ["name": draft.profile.name])
+                return
+            }
+            let worktree = try await worktree(for: draft, in: repository)
+            // One item has one running Session. The old one must be gone before the new one uses the worktree.
+            await sessions[id]?.end()
+
+            let process = try agent.start(AgentLaunch(
+                profile: draft.profile, executablePath: executable, prompt: draft.prompt, directory: worktree.path,
+                size: TerminalSize(columns: 110, rows: 40)
+            ))
+            sessions[id] = LiveSession(
+                itemID: id, kind: draft.kind, profile: draft.profile, worktree: worktree, startedAt: Date(),
+                process: process, agent: agent
+            )
+            drafts[id] = nil
+            saveDrafts()
+        } catch {
+            launchFailures[id] = worktrees.message(for: error)
+        }
+    }
+
+    private func worktree(for draft: SessionDraft, in repository: Repository) async throws -> SavedWorktree {
+        if let path = draft.reusedWorktreePath {
+            await worktrees.reconcile(with: [repository])
+            if let saved = worktrees.saved(for: draft.itemID).first(where: { $0.path == path }) { return saved }
+            dropMissingWorktrees(in: repository)
+            throw GitError.failed(translate("The saved worktree no longer exists. Check the new branch and run again."))
+        }
+        let created = try await worktrees.create(
+            for: draft.itemID, named: "issue-\(draft.itemID.number)",
+            branch: draft.branch.trimmingCharacters(in: .whitespaces), in: repository
+        )
+        // If the launch fails, the next attempt uses this worktree instead of another branch.
+        update(draft.itemID) { $0.reusedWorktreePath = created.path }
+        return created
     }
 
     // MARK: - Private

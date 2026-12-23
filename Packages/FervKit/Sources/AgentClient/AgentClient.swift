@@ -6,7 +6,7 @@ import Foundation
 public struct AgentClient: AgentCLI {
     public typealias LoginLauncher = @Sendable (_ executablePath: String) async -> Bool
 
-    private let environment: [String: String]
+    let environment: [String: String]
     private let homeDirectory: URL
     private let appBundleDirectories: [URL]
     private let homebrewDirectories: [URL]
@@ -81,6 +81,10 @@ public struct AgentClient: AgentCLI {
             "prompt_file": promptFile,
         ]
         var arguments = Self.tokenize(profile.argsTemplate).map { TemplateRenderer.render($0, values: values) }
+        // In daemon mode, processes would outlive the terminal. The user's own configuration may ask for it.
+        if !arguments.contains(where: { $0 == "--process-model" || $0.hasPrefix("--process-model=") }) {
+            arguments = ["--process-model", "in-process"] + arguments
+        }
         if profile.permissionMode == .autonomous && !arguments.contains("--sandbox") {
             arguments.append("--sandbox")
         }

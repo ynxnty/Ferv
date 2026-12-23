@@ -2,7 +2,7 @@ import DesignSystem
 import Domain
 import SwiftUI
 
-/// The Session tab of an item's details: the draft, or an invitation to assign.
+/// The Session tab of an item's details: the draft, the terminal, or an invitation to assign.
 public struct SessionTab: View {
     @Environment(SessionModel.self) private var model
     private let item: WorkItemDetail
@@ -17,10 +17,12 @@ public struct SessionTab: View {
 
     public var body: some View {
         Group {
-            if !item.state.isOpen {
-                closedState
-            } else if let draft = model.drafts[item.id] {
+            if item.state.isOpen, let draft = model.drafts[item.id] {
                 DraftComposer(draft: draft, repository: repository, openSettings: openSettings)
+            } else if let session = model.sessions[item.id] {
+                TerminalPane(session: session)
+            } else if !item.state.isOpen {
+                closedState
             } else {
                 emptyState
             }
@@ -100,7 +102,7 @@ public struct AssignButton: View {
                     Label(model.translate("Configure Profiles & Templates..."), systemImage: "slider.horizontal.3")
                 }
             } label: {
-                Text(model.translate("Assign"))
+                Text(model.translate(model.sessions[item.id] == nil ? "Assign" : "Re-assign"))
             } primaryAction: {
                 assign(nil)
             }

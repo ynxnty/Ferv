@@ -450,3 +450,21 @@ private func makeDetail(number: Int, repository: String = "acme/web", title: Str
     #expect(model.selectedItemID == pull.id)
     #expect(model.filteredItems == [pull])
 }
+
+@MainActor
+@Test func revealingAnItemSwitchesTheRepository() async {
+    let cache = InMemoryWorkItemCache()
+    cache.saveSummaries([makeSummary(number: 4, repository: "acme/api", title: "API")], for: "acme/api")
+    let api = Repository(fullName: "acme/api", localPath: "/tmp/api")
+    let model = WorkItemModel(github: FakeGitHub(itemsResult: .failure(.offline)), cache: cache)
+    model.setActiveRepository(Repository(fullName: "acme/web", localPath: "/tmp/web"))
+    model.filter = WorkItemFilter(kind: .pullRequest)
+
+    await model.reveal(WorkItemID(repository: "acme/api", number: 4), in: api)
+    // The view reports the new selection afterwards. That must not clear it.
+    model.setActiveRepository(api)
+
+    #expect(model.activeRepository == api)
+    #expect(model.filteredItems.map(\.title) == ["API"])
+    #expect(model.selectedItemID == WorkItemID(repository: "acme/api", number: 4))
+}

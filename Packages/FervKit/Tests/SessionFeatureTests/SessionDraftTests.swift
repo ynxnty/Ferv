@@ -9,9 +9,9 @@ final class InMemoryDraftStore: SessionDraftStore {
     func save(_ drafts: [SessionDraft]) { self.drafts = drafts }
 }
 
-func makeIssue(state: WorkItemState = .open) -> WorkItemDetail {
+func makeIssue(number: Int = 4, state: WorkItemState = .open) -> WorkItemDetail {
     WorkItemDetail(
-        id: item, kind: .issue, title: "Crash", state: state, author: "alice", body: "It crashes",
+        id: WorkItemID(repository: "acme/web", number: number), kind: .issue, title: "Crash", state: state, author: "alice", body: "It crashes",
         createdAt: Date(timeIntervalSince1970: 0), updatedAt: Date(timeIntervalSince1970: 0)
     )
 }
@@ -25,7 +25,7 @@ private struct Fixture {
 
     init(settings: Settings = Settings()) {
         worktrees = WorktreeModel(git: git, store: InMemoryWorktreeStore())
-        model = SessionModel(settings: settings, worktrees: worktrees, git: git, draftStore: store)
+        model = SessionModel(settings: settings, worktrees: worktrees, git: git, agent: FakeAgent(), draftStore: store)
     }
 
     var draft: SessionDraft? { model.drafts[item] }
@@ -137,7 +137,8 @@ private struct Fixture {
     fixture.model.setPrompt("Kept", for: item)
 
     let restarted = SessionModel(
-        settings: Settings(language: .ja), worktrees: fixture.worktrees, git: fixture.git, draftStore: fixture.store
+        settings: Settings(language: .ja), worktrees: fixture.worktrees, git: fixture.git,
+        agent: FakeAgent(), draftStore: fixture.store
     )
     #expect(restarted.drafts[item]?.prompt == "Kept")
 

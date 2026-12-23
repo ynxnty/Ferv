@@ -1,0 +1,107 @@
+import DesignSystem
+import Domain
+import SwiftUI
+
+extension SessionStatus {
+    /// English source string, translated by the UI.
+    var title: String {
+        switch self {
+        case .unknown: return "Status unknown"
+        case .running: return "Running"
+        case .waitingForApproval: return "Awaiting approval"
+        case .waitingForAnswer: return "Awaiting an answer"
+        case .ready: return "Ready for input"
+        case .completed: return "Completed"
+        case .stopped: return "Stopped"
+        }
+    }
+}
+
+/// A coloured dot for the state of a Session.
+struct SessionStatusDot: View {
+    let status: SessionStatus
+
+    var body: some View {
+        Group {
+            switch status {
+            case .unknown: Circle().strokeBorder(Palette.textMuted, style: StrokeStyle(lineWidth: 1.5, dash: [2, 2]))
+            case .running: Circle().fill(Palette.amberDot).modifier(PulseModifier(active: true))
+            case .waitingForApproval, .waitingForAnswer: Circle().fill(Palette.roseDot).modifier(PulseModifier(active: true))
+            case .ready: Circle().strokeBorder(Palette.emeraldDot, lineWidth: 1.5)
+            case .completed: Circle().fill(Palette.emeraldDot)
+            case .stopped: Circle().fill(Palette.zincDot)
+            }
+        }
+        .frame(width: 8, height: 8)
+        .id(status)
+    }
+}
+
+/// The state of an item's Session, for lists and tabs. Empty when there is none.
+public struct SessionStatusLabel: View {
+    @Environment(SessionModel.self) private var model
+    private let item: WorkItemID
+    private let showsText: Bool
+
+    public init(item: WorkItemID, showsText: Bool = false) {
+        self.item = item
+        self.showsText = showsText
+    }
+
+    public var body: some View {
+        if let session = model.sessions[item] {
+            HStack(spacing: 5) {
+                SessionStatusDot(status: session.status)
+                if showsText { Text(model.translate(session.status.title)).font(.ui(10, .medium)) }
+            }
+            .help(model.translate(session.status.title))
+        } else if model.drafts[item] != nil {
+            Circle().strokeBorder(Palette.textMuted, lineWidth: 1).frame(width: 8, height: 8)
+                .help(model.translate("Draft prompt ready"))
+        }
+    }
+}
+
+/// The running Sessions of every repository.
+public struct SessionSidebarSection: View {
+    @Environment(SessionModel.self) private var model
+    private let selected: WorkItemID?
+    private let open: (LiveSession) -> Void
+
+    public init(selected: WorkItemID?, open: @escaping (LiveSession) -> Void) {
+        self.selected = selected
+        self.open = open
+    }
+
+    public var body: some View {
+        let sessions = model.liveSessions
+        VStack(alignment: .leading, spacing: 6) {
+            Divider()
+            HStack {
+                SectionLabel(text: model.translate("Active Sessions"), icon: "terminal")
+                Spacer()
+                Text(verbatim: "\(sessions.count)").font(.mono(10)).foregroundStyle(Palette.textFaint)
+            }
+            .padding(.horizontal, 10).padding(.top, 4)
+
+            ForEach(sessions) { session in
+                Button { open(session) } label: { row(session) }
+                    .buttonStyle(RowButtonStyle(selected: selected == session.itemID))
+            }
+        }
+    }
+
+    private func row(_ session: LiveSession) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                SessionStatusDot(status: session.status)
+                Text(verbatim: "#\(session.itemID.number)").font(.mono(12, .medium)).foregroundStyle(Palette.textStrong)
+                Spacer()
+                Text(model.translate(session.status.title)).font(.ui(10)).foregroundStyle(Palette.textMuted).lineLimit(1)
+            }
+            Text(verbatim: "\(session.itemID.repository) · \(session.worktree.branch)")
+                .font(.mono(10)).foregroundStyle(Palette.textMuted).lineLimit(1).truncationMode(.middle)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 8)
+    }
+}

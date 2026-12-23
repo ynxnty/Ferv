@@ -80,6 +80,7 @@ struct WorkItemListColumn: View {
 
 struct WorkItemRow: View {
     @Environment(WorkItemModel.self) private var model
+    @Environment(\.workItemSlots) private var slots
     let item: WorkItemSummary
     let selected: Bool
     @State private var hovering = false
@@ -93,6 +94,7 @@ struct WorkItemRow: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text(verbatim: "#\(item.id.number) · \(item.author)").font(.mono(11)).lineLimit(1)
+                        slots.status(item.id)
                         Spacer()
                         Text(model.relativeTime(item.updatedAt)).font(.ui(11))
                     }
