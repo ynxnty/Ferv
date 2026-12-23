@@ -23,6 +23,8 @@ struct ProcessFamily {
         return ProcessFamily(members: Set(all.map(\.member).filter { pids.contains($0.pid) }))
     }
 
+    func union(_ other: ProcessFamily) -> ProcessFamily { ProcessFamily(members: members.union(other.members)) }
+
     var isAlive: Bool { !remaining.isEmpty }
 
     func send(_ signal: Int32) {
