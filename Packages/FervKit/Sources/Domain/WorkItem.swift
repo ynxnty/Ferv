@@ -216,6 +216,8 @@ public struct WorkItemDetail: Codable, Equatable, Sendable, Identifiable {
     public let targetBranch: String?
     /// Whether a pull request's branch belongs to another repository.
     public let isFromFork: Bool
+    /// The latest commit of a pull request. `commits` can be incomplete for very long ones.
+    public let headSHA: String?
     public let url: String
     public let checks: [WorkItemCheck]
     public let reviewers: [WorkItemReviewer]
@@ -239,6 +241,7 @@ public struct WorkItemDetail: Codable, Equatable, Sendable, Identifiable {
         sourceBranch: String? = nil,
         targetBranch: String? = nil,
         isFromFork: Bool = false,
+        headSHA: String? = nil,
         url: String = "",
         checks: [WorkItemCheck] = [],
         reviewers: [WorkItemReviewer] = [],
@@ -261,6 +264,7 @@ public struct WorkItemDetail: Codable, Equatable, Sendable, Identifiable {
         self.sourceBranch = sourceBranch
         self.targetBranch = targetBranch
         self.isFromFork = isFromFork
+        self.headSHA = headSHA
         self.url = url
         self.checks = checks
         self.reviewers = reviewers

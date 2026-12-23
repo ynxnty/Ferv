@@ -50,22 +50,25 @@ public final class WorkItemModel {
     /// Why the last change to an item failed.
     public private(set) var changeFailures: [WorkItemID: String] = [:]
 
-    private let github: any GitHub & GitHubEditing & GitHubPullRequests
+    private let github: any GitHub & GitHubEditing & GitHubPullRequests & GitHubClosing
     private let cache: any WorkItemCache
+    private let mergeMethods: any MergeMethodStore
     private let now: @Sendable () -> Date
     private let autoSyncInterval: Duration
     private var syncingRepositories: Set<String> = []
     private var loadingDetails: Set<WorkItemID> = []
 
     public init(
-        github: any GitHub & GitHubEditing & GitHubPullRequests,
+        github: any GitHub & GitHubEditing & GitHubPullRequests & GitHubClosing,
         cache: any WorkItemCache,
+        mergeMethods: any MergeMethodStore,
         language: Language = .en,
         now: @escaping @Sendable () -> Date = { Date() },
         autoSyncInterval: Duration = .seconds(60)
     ) {
         self.github = github
         self.cache = cache
+        self.mergeMethods = mergeMethods
         self.language = language
         self.now = now
         self.autoSyncInterval = autoSyncInterval
@@ -295,6 +298,21 @@ public final class WorkItemModel {
         if posted, commentDrafts[id]?.trimmingCharacters(in: .whitespacesAndNewlines) == body { commentDrafts[id] = nil }
     }
 
+    public func reopen(_ id: WorkItemID) async {
+        await change(id) { try await self.github.setOpen(true, id) }
+    }
+
+    /// Prepares the confirmation for merging or closing an item.
+    public func closing(_ item: WorkItemDetail, by action: ClosingModel.Action, localWork: LocalWork) -> ClosingModel {
+        ClosingModel(item: item, action: action, localWork: localWork, language: language, github: github, mergeMethods: mergeMethods)
+    }
+
+    /// Shows the new state of an item that was merged or closed, and of issues that this closed as well.
+    public func refreshAfterClosing(_ id: WorkItemID) async {
+        await refreshDetail(id)
+        if let repository = activeRepository, id.belongs(to: repository) { await sync(repository: repository, trigger: .manual) }
+    }
+
     /// Why the user cannot review a pull request, or nil if they can.
     public func reviewBlocker(for item: WorkItemDetail) -> String? {
         if isOffline { return translate("Not available offline.") }
@@ -311,7 +329,7 @@ public final class WorkItemModel {
         if case .requestChanges(let comment) = review, comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return false }
         // The verdict applies to what was on screen, not to commits that arrived in the meantime.
         return await change(item.id) {
-            try await self.github.submitReview(review, commit: item.commits.last?.sha, on: item.id)
+            try await self.github.submitReview(review, commit: item.headSHA, on: item.id)
         }
     }
 
@@ -333,10 +351,14 @@ public final class WorkItemModel {
             changeFailures[id] = ErrorMessage.text(for: error, language: language)
             succeeded = false
         }
+        await refreshDetail(id)
+        return succeeded
+    }
+
+    private func refreshDetail(_ id: WorkItemID) async {
         // A fetch that started before the change could bring back the old state.
         while loadingDetails.contains(id) { try? await Task.sleep(for: .milliseconds(50)) }
         await fetchDetail(id)
-        return succeeded
     }
 
     private func updateSummary(from detail: WorkItemDetail) {

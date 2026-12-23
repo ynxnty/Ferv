@@ -11,6 +11,8 @@ public struct WorkItemSlots {
     public var status: @MainActor (WorkItemID) -> AnyView = { _ in AnyView(EmptyView()) }
     /// Buttons next to the title.
     public var actions: @MainActor (WorkItemDetail) -> AnyView = { _ in AnyView(EmptyView()) }
+    /// Asks for confirmation and then merges or closes an item, together with its Session.
+    public var close: @MainActor (WorkItemDetail, ClosingModel.Action) -> Void = { _, _ in }
     /// The Session tab. The tab is hidden for items without one.
     public var session: @MainActor (WorkItemDetail) -> AnyView? = { _ in nil }
 

@@ -397,6 +397,24 @@ public final class SessionModel {
         sessions[id]?.status ?? (records[id] == nil ? nil : .stopped)
     }
 
+    /// What merging or closing an item affects on this Mac.
+    public func localWork(for item: WorkItemDetail, in repository: Repository) -> LocalWork {
+        LocalWork(
+            hasDraft: drafts[item.id] != nil,
+            liveSession: sessions[item.id].flatMap { $0.isLive ? $0.status : nil },
+            worktree: records[item.id].flatMap { record in worktrees.worktrees.first { $0.path == record.worktree.path } }
+                ?? reusableWorktrees(for: item.id, sourceBranch: item.sourceBranch, in: repository).first
+        )
+    }
+
+    /// Ends the work on an item that was merged or closed.
+    /// Removing the worktree asks for confirmation if unsaved work would be lost.
+    public func finish(_ id: WorkItemID, removing worktree: SavedWorktree?, in repository: Repository) async {
+        discardDraft(id)
+        await sessions[id]?.end()
+        if let worktree { await worktrees.requestRemoval(of: worktree, in: repository) }
+    }
+
     // MARK: - Quitting
 
     /// Whether quitting now could interrupt work.

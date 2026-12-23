@@ -7,6 +7,7 @@ public struct GitHubClient: GitHub {
     private let homeDirectory: URL
     private let homebrewDirectories: [URL]
     private let tokenProvider: any GitHubTokenProvider
+    let mergeStateDelay: Duration
 
     public init(
         environment: [String: String] = ProcessInfo.processInfo.environment,
@@ -15,12 +16,14 @@ public struct GitHubClient: GitHub {
             URL(fileURLWithPath: "/opt/homebrew/bin"),
             URL(fileURLWithPath: "/usr/local/bin"),
         ],
-        tokenProvider: any GitHubTokenProvider = GhTokenProvider()
+        tokenProvider: any GitHubTokenProvider = GhTokenProvider(),
+        mergeStateDelay: Duration = .seconds(1)
     ) {
         self.environment = environment
         self.homeDirectory = homeDirectory
         self.homebrewDirectories = homebrewDirectories
         self.tokenProvider = tokenProvider
+        self.mergeStateDelay = mergeStateDelay
     }
 
     public func locateExecutable() async -> String? {
@@ -226,6 +229,7 @@ public struct GitHubClient: GitHub {
             sourceBranch: pull.head.ref,
             targetBranch: pull.base.ref,
             isFromFork: pull.head.repo?.fullName != pull.base.repo?.fullName,
+            headSHA: pull.head.sha,
             url: pull.htmlUrl ?? "",
             checks: checks,
             reviewers: reviewers(
@@ -325,18 +329,22 @@ public struct GitHubClient: GitHub {
           }
         }
         """
-        let parts = id.repository.split(separator: "/").map(String.init)
-        guard parts.count == 2 else { return [] }
-        let data = try await api([
-            "graphql", "-f", "query=\(query)", "-f", "owner=\(parts[0])", "-f", "name=\(parts[1])", "-F", "number=\(id.number)",
-        ])
-        let response = try decode(LinkedItemsDTO.self, from: data)
+        let response = try await graphQL(LinkedItemsDTO.self, query: query, id: id)
         return (response.data.repository?.issueOrPullRequest?.linked?.nodes ?? []).map {
             WorkItemReference(repository: $0.repository.nameWithOwner, number: $0.number, title: $0.title)
         }
     }
 
     // MARK: - HTTP through gh
+
+    /// Runs a query with the variables `owner`, `name`, and `number`.
+    func graphQL<T: Decodable>(_ type: T.Type, query: String, id: WorkItemID) async throws -> T {
+        let parts = id.repository.split(separator: "/").map(String.init)
+        guard parts.count == 2 else { throw GitHubAPIError.notFound }
+        return try decode(type, from: await api([
+            "graphql", "-f", "query=\(query)", "-f", "owner=\(parts[0])", "-f", "name=\(parts[1])", "-F", "number=\(id.number)",
+        ]))
+    }
 
     func fetchJSON<T: Decodable>(_ type: T.Type, path: String) async throws -> T {
         try decode(type, from: await api([path]))

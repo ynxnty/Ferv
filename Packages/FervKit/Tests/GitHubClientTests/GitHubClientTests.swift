@@ -476,6 +476,7 @@ private func makeFixtureClient(
     #expect(detail.sourceBranch == "fix/auth")
     #expect(detail.targetBranch == "main")
     #expect(detail.isFromFork)
+    #expect(detail.headSHA == "abc123")
     #expect(detail.ciStatus == .failed)
     #expect(detail.checks == [
         WorkItemCheck(name: "build", status: .passed),
@@ -671,4 +672,41 @@ private func recordedArguments(_ log: URL) throws -> [String] {
     await #expect(throws: GitHubAPIError.server("Validation Failed: head: invalid")) {
         _ = try await client.createPullRequest(NewPullRequest(title: "T", body: "", source: "gone", target: "main"), in: "acme/web")
     }
+}
+
+@Test(arguments: [
+    ("CLEAN", nil, MergeBlocker?.none), ("UNSTABLE", nil, nil), ("UNKNOWN", nil, nil), ("DIRTY", nil, .conflicts), ("DRAFT", nil, .draft),
+    ("BEHIND", nil, .behind), ("BLOCKED", nil, .rules), ("BLOCKED", "REVIEW_REQUIRED", .reviewRequired),
+    ("BLOCKED", "CHANGES_REQUESTED", .changesRequested),
+])
+func readsWhetherAPullRequestCanBeMerged(state: String, review: String?, blocker: MergeBlocker?) async throws {
+    let root = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let decision = review.map { "\"\($0)\"" } ?? "null"
+    let json = """
+    {"data":{"repository":{"mergeCommitAllowed":false,"squashMergeAllowed":true,"rebaseMergeAllowed":true,\
+    "pullRequest":{"mergeStateStatus":"\(state)","reviewDecision":\(decision)}}}}
+    """
+    _ = try makeRecordingClient(directory: root, status: "200 OK", body: json)
+    let client = GitHubClient(
+        environment: ["PATH": root.appendingPathComponent("bin").path], homeDirectory: root, homebrewDirectories: [],
+        mergeStateDelay: .milliseconds(1)
+    )
+    let options = try await client.mergeOptions(for: WorkItemID(repository: "acme/web", number: 7))
+    #expect(options == MergeOptions(methods: [.squash, .rebase], blocker: blocker))
+}
+
+@Test func mergesClosesAndReopens() async throws {
+    let root = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (client, log) = try makeRecordingClient(directory: root, status: "200 OK", body: "{}")
+    let id = WorkItemID(repository: "acme/web", number: 7)
+    try await client.merge(id, method: .squash, commit: "abc")
+    try await client.setOpen(false, id)
+    try await client.setOpen(true, id)
+
+    let patch = ["api", "-i", "repos/acme/web/issues/7", "--method", "PATCH", "--raw-field"]
+    #expect(try recordedArguments(log) == [
+        "api", "-i", "repos/acme/web/pulls/7/merge", "--method", "PUT", "--raw-field", "merge_method=squash", "--raw-field", "sha=abc",
+    ] + patch + ["state=closed"] + patch + ["state=open"])
 }
