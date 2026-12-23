@@ -1,0 +1,126 @@
+import Domain
+import Foundation
+import SessionFeature
+import Testing
+
+private actor FakePublishing: GitPublishing, GitHubPullRequests {
+    var changes: BranchChanges
+    var existing: Int?
+    var pushFailure: GitError?
+    var createFailure: GitHubAPIError?
+    /// Creates the pull request, but reports a failure.
+    var losesAnswer = false
+    private(set) var log: [String] = []
+
+    init(commits: Int = 1, uncommitted: [String] = []) {
+        changes = BranchChanges(
+            branch: "feat/issue-4",
+            commits: (0..<commits).map {
+                WorkItemCommit(sha: "\($0)", message: "Commit \($0)", author: "a", date: Date(timeIntervalSince1970: 0))
+            },
+            files: [], uncommittedFiles: uncommitted
+        )
+    }
+
+    func set(push: GitError? = nil, create: GitHubAPIError? = nil, losesAnswer: Bool = false) {
+        pushFailure = push
+        createFailure = create
+        self.losesAnswer = losesAnswer
+    }
+
+    func changes(inWorktree path: String, against base: String, in repository: Repository) async throws -> BranchChanges {
+        log.append("compare \(base)")
+        return changes
+    }
+
+    func push(worktree path: String, branch: String, in repository: Repository) async throws {
+        if let pushFailure { throw pushFailure }
+        log.append("push \(branch)")
+    }
+
+    func branches(in repository: String) async throws -> RepositoryBranches {
+        RepositoryBranches(defaultBranch: "main", names: ["main", "release"])
+    }
+
+    func openPullRequest(from branch: String, in repository: String) async throws -> Int? { existing }
+
+    func createPullRequest(_ pullRequest: NewPullRequest, in repository: String) async throws -> Int {
+        if let createFailure { throw createFailure }
+        log.append("create \(pullRequest.title) | \(pullRequest.body) | \(pullRequest.source) > \(pullRequest.target)")
+        if losesAnswer {
+            existing = 30
+            throw GitHubAPIError.offline
+        }
+        return 30
+    }
+}
+
+@MainActor
+private func makeModel(_ fake: FakePublishing) -> PullRequestModel {
+    let worktree = SavedWorktree(itemID: item, path: "/tmp/w", branch: "feat/issue-4", createdAt: Date())
+    let record = SessionRecord(itemID: item, kind: .issue, profile: .devinCLI, worktree: worktree, startedAt: Date())
+    return PullRequestModel(record: record, issueTitle: "Crash", repository: web, language: .en, git: fake, github: fake)
+}
+
+@MainActor
+@Test func nothingIsPushedBeforeSubmitting() async {
+    let fake = FakePublishing()
+    let model = makeModel(fake)
+    await model.load()
+    await model.setTarget("release")
+
+    #expect(await fake.log == ["compare main", "compare release"])
+    #expect(!model.linksTheIssue)
+    #expect(model.canSubmit)
+
+    let id = await model.submit()
+    #expect(id == WorkItemID(repository: "acme/web", number: 30))
+    #expect(await fake.log.suffix(2) == ["push feat/issue-4", "create Crash | Closes #4 | feat/issue-4 > release"])
+}
+
+@MainActor
+@Test func aPullRequestNeedsCommitsAndATitle() async {
+    let empty = makeModel(FakePublishing(commits: 0, uncommitted: ["a.txt"]))
+    await empty.load()
+    #expect(!empty.canSubmit)
+    #expect(empty.changes?.uncommittedFiles == ["a.txt"])
+    #expect(await empty.submit() == nil)
+
+    let untitled = makeModel(FakePublishing())
+    await untitled.load()
+    untitled.title = "  "
+    #expect(!untitled.canSubmit)
+}
+
+@MainActor
+@Test func submittingCanBeRepeatedAfterAFailure() async {
+    let fake = FakePublishing()
+    let model = makeModel(fake)
+    await model.load()
+    model.title = "Edited title"
+
+    await fake.set(push: .failed("rejected"))
+    #expect(await model.submit() == nil)
+    #expect(model.failure == "rejected")
+
+    await fake.set(create: .server("Validation Failed"))
+    #expect(await model.submit() == nil)
+    #expect(model.failure == "Validation Failed")
+    #expect(model.title == "Edited title")
+
+    await fake.set()
+    #expect(await model.submit()?.number == 30)
+    #expect(model.failure == nil)
+}
+
+@MainActor
+@Test func aLostAnswerDoesNotCreateASecondPullRequest() async {
+    let fake = FakePublishing()
+    let model = makeModel(fake)
+    await model.load()
+    await fake.set(losesAnswer: true)
+
+    #expect(await model.submit() == nil)
+    #expect(await model.submit()?.number == 30)
+    #expect(await fake.log.filter { $0.hasPrefix("create") }.count == 1)
+}

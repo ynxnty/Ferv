@@ -178,6 +178,20 @@ public final class WorkItemModel {
         }
     }
 
+    /// Shows an item that Ferv has just created or changed on GitHub.
+    public func showChanged(_ id: WorkItemID, in repository: Repository) async {
+        // A sync that started before the change could bring back the old state.
+        while syncingRepositories.contains(repository.id) { try? await Task.sleep(for: .milliseconds(50)) }
+        await sync(repository: repository, trigger: .manual)
+        await reveal(id, in: repository)
+        // GitHub's list can lag behind for a moment.
+        if let detail, detail.id == id, !summaries.contains(where: { $0.id == id }) {
+            summaries.insert(detail.summary, at: 0)
+            cache.saveSummaries(summaries, for: repository.fullName)
+            filter = WorkItemFilter(kind: detail.kind)
+        }
+    }
+
     private func clearExpiredRateLimit(for repository: Repository) {
         rateLimitedUntil = nil
         cache.saveRateLimitReset(nil)

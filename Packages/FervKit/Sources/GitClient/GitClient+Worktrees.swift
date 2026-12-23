@@ -38,12 +38,17 @@ extension GitClient: GitWorktrees {
     }
 
     public func unsavedWork(inWorktree path: String) async throws -> UnsavedWork {
-        let status = try await output(["status", "--porcelain", "-z", "--untracked-files=all", "--no-renames"], at: path)
+        let files = try await uncommittedFiles(at: path)
         let commits = try await output(["log", "--format=%h %s", "HEAD", "--not", "--remotes"], at: path)
         return UnsavedWork(
-            uncommittedFiles: status.split(separator: "\0").map { String($0.dropFirst(3)) },
+            uncommittedFiles: files,
             unpushedCommits: commits.split(separator: "\n").map(String.init)
         )
+    }
+
+    func uncommittedFiles(at path: String) async throws -> [String] {
+        try await output(["status", "--porcelain", "-z", "--untracked-files=all", "--no-renames"], at: path)
+            .split(separator: "\0").map { String($0.dropFirst(3)) }
     }
 
     public func removeWorktree(at path: String, in repository: Repository, discardingUnsavedWork: Bool) async throws {

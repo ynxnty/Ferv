@@ -548,3 +548,60 @@ private func makeFixtureClient(
         #expect(error == .offline)
     }
 }
+
+/// A `gh` that records its arguments, one per line, and answers with a fixed response.
+private func makeRecordingClient(directory: URL, status: String, body: String) throws -> (GitHubClient, URL) {
+    let bin = directory.appendingPathComponent("bin")
+    let log = directory.appendingPathComponent("arguments")
+    let response = try writeFixture("response.json", body, in: directory)
+    try writeExecutable("""
+    #!/bin/sh
+    for argument in "$@"; do printf '%s\\n--\\n' "$argument" >> '\(log.path)'; done
+    printf 'HTTP/2.0 \(status)\\r\\nContent-Type: application/json\\r\\n\\r\\n'
+    cat '\(response)'
+    """, to: bin.appendingPathComponent("gh"))
+    let client = GitHubClient(environment: ["PATH": bin.path], homeDirectory: directory, homebrewDirectories: [])
+    return (client, log)
+}
+
+private func recordedArguments(_ log: URL) throws -> [String] {
+    try String(contentsOf: log, encoding: .utf8).components(separatedBy: "\n--\n").dropLast()
+}
+
+@Test func createsAPullRequestWithTheTextAsWritten() async throws {
+    let root = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (client, log) = try makeRecordingClient(directory: root, status: "201 Created", body: #"{"number":12}"#)
+
+    let number = try await client.createPullRequest(
+        NewPullRequest(title: "@file Fix", body: "Closes #4\n\n\"quoted\" $HOME", source: "fix/a", target: "main"), in: "acme/web"
+    )
+
+    #expect(number == 12)
+    #expect(try recordedArguments(log) == [
+        "api", "-i", "repos/acme/web/pulls", "--method", "POST", "--raw-field", "title=@file Fix",
+        "--raw-field", "body=Closes #4\n\n\"quoted\" $HOME", "--raw-field", "head=fix/a", "--raw-field", "base=main",
+    ])
+}
+
+@Test func passesOnGitHubsExplanationWhenItRefuses() async throws {
+    let root = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (client, _) = try makeRecordingClient(
+        directory: root, status: "422 Unprocessable Entity",
+        body: #"{"message":"Validation Failed","errors":[{"code":"custom","message":"No commits between main and fix/a"}]}"#
+    )
+
+    await #expect(throws: GitHubAPIError.server("Validation Failed: No commits between main and fix/a")) {
+        _ = try await client.createPullRequest(NewPullRequest(title: "T", body: "", source: "fix/a", target: "main"), in: "acme/web")
+    }
+}
+
+@Test func findsTheOpenPullRequestOfABranch() async throws {
+    let root = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (client, log) = try makeRecordingClient(directory: root, status: "200 OK", body: #"[{"number":7}]"#)
+
+    #expect(try await client.openPullRequest(from: "fix/a&b#1", in: "acme/web") == 7)
+    #expect(try recordedArguments(log).last == "repos/acme/web/pulls?state=open&head=acme%3Afix/a%26b%231")
+}
