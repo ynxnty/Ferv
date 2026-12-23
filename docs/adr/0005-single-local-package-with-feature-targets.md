@@ -16,6 +16,6 @@ Xcode プロジェクトの `App` は、起動と組み立てだけを行う。F
 次の 2 つを CI で実行し、どちらかが失敗したら変更を取り込まない。
 
 1. `swift build --explicit-target-dependency-import-check error` で未宣言の import を止める。フラグなしでは、ビルドの順序によって未宣言の import が通ることを確認している。
-2. `swift package dump-package` の出力を、上の表に基づくスクリプトで検査し、許可していない依存を止める。
+2. `scripts/check-architecture.py` で `swift package dump-package` の出力を検査し、許可していない依存を止める。上の表を変えるときは、このスクリプトの一覧も変える。
 
 AEL を使わない理由は [ADR 0002](./0002-do-not-use-ael.md) を参照。
