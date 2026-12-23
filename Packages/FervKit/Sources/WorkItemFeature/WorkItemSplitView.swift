@@ -30,6 +30,7 @@ public struct WorkItemSplitView: View {
 
 struct WorkItemListColumn: View {
     @Environment(WorkItemModel.self) private var model
+    @State private var newItem: NewItemModel?
 
     var body: some View {
         @Bindable var model = model
@@ -37,14 +38,20 @@ struct WorkItemListColumn: View {
 
         VStack(spacing: 0) {
             VStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(model.translate(model.filter.kind.listTitle))
-                        .font(.ui(14, .semibold)).foregroundStyle(Palette.text)
-                    Text(model.translate("{{count}} items shown", ["count": items.count]))
-                        .font(.ui(11)).foregroundStyle(Palette.textMuted)
-                        .contentTransition(.numericText())
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(model.translate(model.filter.kind.listTitle))
+                            .font(.ui(14, .semibold)).foregroundStyle(Palette.text)
+                        Text(model.translate("{{count}} items shown", ["count": items.count]))
+                            .font(.ui(11)).foregroundStyle(Palette.textMuted)
+                            .contentTransition(.numericText())
+                    }
+                    Spacer()
+                    Button { newItem = model.newItem() } label: { Label(model.translate("New"), systemImage: "plus") }
+                        .buttonStyle(PrimaryButtonStyle(size: .small, iconAnimation: .spin))
+                        .disabled(model.isOffline)
+                        .help(model.isOffline ? model.translate("Not available offline.") : "")
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
 
                 SearchField(placeholder: model.translate("Filter by title, #id, author..."), text: $model.filter.query)
 
@@ -75,6 +82,9 @@ struct WorkItemListColumn: View {
             .id("\(model.activeRepository?.id ?? "")-\(model.filter.kind)-\(model.filter.state)")
         }
         .background(Palette.surface)
+        .sheet(item: $newItem) { item in
+            NewItemSheet(model: item) { id in Task { await model.showChanged(id, in: item.repository) } }
+        }
     }
 }
 

@@ -6,6 +6,14 @@ extension GitHubClient: GitHubEditing {
 
     // Pull requests share their number, description, and comments with the issues endpoint.
 
+    public func createIssue(title: String, body: String, in repository: String) async throws -> Int {
+        struct NumberDTO: Decodable { let number: Int }
+        let data = try await api([
+            "repos/\(repository)/issues", "--method", "POST", "--raw-field", "title=\(title)", "--raw-field", "body=\(body)",
+        ])
+        return try decode(NumberDTO.self, from: data).number
+    }
+
     public func addComment(_ body: String, to id: WorkItemID) async throws {
         _ = try await api([
             "repos/\(id.repository)/issues/\(id.number)/comments", "--method", "POST", "--raw-field", "body=\(body)",

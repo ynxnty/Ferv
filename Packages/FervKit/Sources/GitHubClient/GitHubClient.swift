@@ -413,12 +413,12 @@ public struct GitHubClient: GitHub {
                 init(from decoder: Decoder) throws {
                     if let text = try? decoder.singleValueContainer().decode(String.self) {
                         message = text
-                    } else {
-                        message = try? decoder.container(keyedBy: Key.self).decode(String.self, forKey: .message)
+                        return
                     }
+                    let fields = try? [String: String](from: decoder)
+                    // Some errors only name the field and what is wrong with it.
+                    message = fields?["message"] ?? fields?["field"].map { "\($0): \(fields?["code"] ?? "invalid")" }
                 }
-
-                enum Key: String, CodingKey { case message }
             }
             let message: String
             let errors: [Detail]?

@@ -650,3 +650,25 @@ private func recordedArguments(_ log: URL) throws -> [String] {
     #expect(try recordedArguments(log) == start + ["event=APPROVE", "--raw-field", "commit_id=abc"]
         + start + ["event=REQUEST_CHANGES", "--raw-field", "body=Add a test"])
 }
+
+@Test func createsAnIssue() async throws {
+    let root = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (client, log) = try makeRecordingClient(directory: root, status: "201 Created", body: #"{"number":20}"#)
+    #expect(try await client.createIssue(title: "Crash", body: "Steps\n- one", in: "acme/web") == 20)
+    #expect(try recordedArguments(log) == [
+        "api", "-i", "repos/acme/web/issues", "--method", "POST", "--raw-field", "title=Crash", "--raw-field", "body=Steps\n- one",
+    ])
+}
+
+@Test func namesTheFieldWhenGitHubGivesNoExplanation() async throws {
+    let root = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (client, _) = try makeRecordingClient(
+        directory: root, status: "422 Unprocessable Entity",
+        body: #"{"message":"Validation Failed","errors":[{"resource":"PullRequest","field":"head","code":"invalid"}],"status":"422"}"#
+    )
+    await #expect(throws: GitHubAPIError.server("Validation Failed: head: invalid")) {
+        _ = try await client.createPullRequest(NewPullRequest(title: "T", body: "", source: "gone", target: "main"), in: "acme/web")
+    }
+}

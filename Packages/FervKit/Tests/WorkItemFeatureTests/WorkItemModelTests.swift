@@ -65,7 +65,7 @@ private final class TestClock: @unchecked Sendable {
     func callAsFunction() -> Date { now }
 }
 
-private actor FakeGitHub: GitHub, GitHubEditing {
+private actor FakeGitHub: GitHub, GitHubEditing, GitHubPullRequests {
     var itemsResult: Result<[WorkItemSummary], GitHubAPIError>
     var detailResult: Result<WorkItemDetail, GitHubAPIError>
     private(set) var itemCalls: [String] = []
@@ -130,6 +130,22 @@ private actor FakeGitHub: GitHub, GitHubEditing {
 
     func submitReview(_ review: WorkItemReview, commit: String?, on id: WorkItemID) async throws {
         try record("\(review) \(commit ?? "")")
+    }
+
+    func createIssue(title: String, body: String, in repository: String) async throws -> Int {
+        try record("issue \(title) | \(body)")
+        return 20
+    }
+
+    func branches(in repository: String) async throws -> RepositoryBranches {
+        RepositoryBranches(defaultBranch: "main", names: ["fix", "main"])
+    }
+
+    func openPullRequest(from branch: String, in repository: String) async throws -> Int? { nil }
+
+    func createPullRequest(_ pullRequest: NewPullRequest, in repository: String) async throws -> Int {
+        try record("pull \(pullRequest.title) | \(pullRequest.source) > \(pullRequest.target)")
+        return 21
     }
 
     private func record(_ change: String) throws {
@@ -571,4 +587,43 @@ private func makeDetail(number: Int, repository: String = "acme/web", title: Str
     #expect(await model.submitReview(.approve(comment: ""), on: pull("bob")))
     #expect(await model.submitReview(.requestChanges(comment: "Add a test"), on: pull("bob")))
     #expect(await fake.changes == ["approve(comment: \"\") abc", "requestChanges(comment: \"Add a test\") abc"])
+}
+
+@MainActor
+@Test func aNewIssueKeepsItsTextUntilItIsCreated() async throws {
+    let fake = FakeGitHub()
+    let model = WorkItemModel(github: fake, cache: InMemoryWorkItemCache())
+    #expect(model.newItem() == nil)
+    model.setActiveRepository(Repository(fullName: "acme/web", localPath: "/tmp/web"))
+    let new = try #require(model.newItem())
+    #expect(!new.canSubmit)
+    new.title = " Crash "
+    new.body = "Steps"
+
+    await fake.setChangeFailure(.server("Issues has been disabled in this repository."))
+    #expect(await new.submit() == nil)
+    #expect(new.failure == "Issues has been disabled in this repository.")
+    #expect(new.title == " Crash " && new.body == "Steps")
+
+    await fake.setChangeFailure(nil)
+    #expect(await new.submit() == WorkItemID(repository: "acme/web", number: 20))
+    #expect(await fake.changes == ["issue Crash | Steps"])
+}
+
+@MainActor
+@Test func aNewPullRequestNeedsTwoDifferentBranches() async throws {
+    let fake = FakeGitHub()
+    let model = WorkItemModel(github: fake, cache: InMemoryWorkItemCache())
+    model.setActiveRepository(Repository(fullName: "acme/web", localPath: "/tmp/web"))
+    model.filter.kind = .pullRequest
+    let new = try #require(model.newItem())
+    new.title = "Fix"
+    await new.loadBranches()
+    #expect(new.target == "main")
+    #expect(!new.canSubmit)
+    new.source = "main"
+    #expect(!new.canSubmit)
+    new.source = "fix"
+    #expect(await new.submit()?.number == 21)
+    #expect(await fake.changes == ["pull Fix | fix > main"])
 }

@@ -371,5 +371,9 @@
  "Approve #{{id}}?": "#{{id}} を承認しますか?",
  "Request changes on #{{id}}?": "#{{id}} に変更を依頼しますか?",
  "Comment (optional)": "コメント(省略できます)",
- "Describe what should change (required)": "変更してほしい内容(必須)"
+ "Describe what should change (required)": "変更してほしい内容(必須)",
+ "New Issue": "新しい Issue",
+ "New Pull Request": "新しいプルリクエスト",
+ "Merge from": "マージ元",
+ "Choose a branch": "ブランチを選択"
 }
