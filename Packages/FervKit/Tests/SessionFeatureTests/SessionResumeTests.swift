@@ -131,3 +131,28 @@ private func makeFixture() throws -> (RunFixture, Repository, URL) {
 
     #expect(fixture.records.records.first?.conversationID == "second")
 }
+
+@MainActor
+@Test func aSessionResumedOnAClosedItemKeepsRunning() async throws {
+    let (fixture, repository, root) = try makeFixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    await fixture.model.openDraft(for: makeIssue(), in: repository)
+    await fixture.model.run(item, in: repository)
+    let first = try #require(fixture.model.sessions[item])
+    // The CLI stores the conversation only now, so it has to be looked up before the Session ends.
+    fixture.agent.stored = [conversation("mine", at: 50)]
+    fixture.agent.processes[0].print("<done>")
+    await eventually { first.status == .completed }
+    fixture.model.updateItemStates([item: .closed])
+    await eventually { !first.isLive }
+    #expect(fixture.model.records[item]?.conversationID == "mine")
+
+    await fixture.model.resume(item, itemState: .closed)
+    let resumed = try #require(fixture.model.sessions[item])
+    #expect(resumed.id != first.id)
+    fixture.agent.processes[1].print("<done>")
+    await eventually { resumed.status == .completed }
+    fixture.model.updateItemStates([item: .closed])
+    try await Task.sleep(for: .milliseconds(20))
+    #expect(resumed.isLive && !resumed.endsWhenIdle)
+}

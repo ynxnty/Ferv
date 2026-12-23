@@ -173,6 +173,15 @@ private actor FakeGitHub: GitHub, GitHubEditing, GitHubPullRequests, GitHubClosi
     func merge(_ id: WorkItemID, method: MergeMethod, commit: String?) async throws { try record("\(method) \(commit ?? "")") }
     func setOpen(_ isOpen: Bool, _ id: WorkItemID) async throws { try record(isOpen ? "reopen" : "close") }
 
+    var states: [WorkItemID: Result<WorkItemState, GitHubAPIError>] = [:]
+    private(set) var stateCalls: [WorkItemID] = []
+
+    func set(states: [WorkItemID: Result<WorkItemState, GitHubAPIError>]) { self.states = states }
+    func state(of id: WorkItemID) async throws -> WorkItemState {
+        stateCalls.append(id)
+        return try (states[id] ?? .failure(.notFound)).get()
+    }
+
     private func record(_ change: String) throws {
         if let changeFailure { throw changeFailure }
         changes.append(change)
@@ -790,4 +799,23 @@ private func makePull(head: String = "abc", checks: [WorkItemCheck] = []) -> Wor
     await fake.setDetailResult(.success(makeDetail(number: 4, title: "Changed on GitHub")))
     await model.sync(repository: web, trigger: .periodic)
     #expect(model.detail?.title == "Changed on GitHub")
+}
+
+@MainActor
+@Test func statesAreReadInAnyRepositoryAndLeaveOutFailures() async {
+    let fake = FakeGitHub(itemsResult: .success([]))
+    let clock = TestClock(Date(timeIntervalSince1970: 500))
+    let model = WorkItemModel(github: fake, cache: InMemoryWorkItemCache(), now: clock.callAsFunction)
+    model.setActiveRepository(Repository(fullName: "acme/web", localPath: "/tmp/web"))
+    let ids = [("acme/web", 1), ("acme/api", 2), ("acme/api", 3)].map { WorkItemID(repository: $0.0, number: $0.1) }
+
+    await fake.set(states: [ids[0]: .failure(.offline), ids[1]: .success(.closed), ids[2]: .success(.merged)])
+    #expect(await model.states(of: ids) == [ids[1]: .closed, ids[2]: .merged])
+    #expect(model.syncFailure == nil)
+
+    // At GitHub's limit, nothing more is asked until it is lifted.
+    await fake.set(states: [ids[0]: .failure(.rateLimited(until: Date(timeIntervalSince1970: 600))), ids[1]: .success(.closed)])
+    #expect(await model.states(of: ids).isEmpty)
+    #expect(await model.states(of: ids).isEmpty)
+    #expect(await fake.stateCalls.count == 4)
 }

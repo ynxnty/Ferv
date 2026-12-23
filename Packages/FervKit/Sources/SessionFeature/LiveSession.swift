@@ -20,6 +20,12 @@ public final class LiveSession: Identifiable {
     /// Whether an approval request is open that has not been answered with a button.
     public private(set) var canDeny = false
     public private(set) var isEnding = false
+    /// The state of the issue or pull request on GitHub, as far as Ferv knows.
+    public private(set) var itemState: WorkItemState
+    /// Whether the item was closed while this Session was running, so that it ends once the agent has nothing left to do.
+    public private(set) var endsWhenIdle = false
+    /// Whether the Session ended because its item was closed.
+    public private(set) var endedWithItem = false
 
     let screen = TerminalScreen()
     private let process: any TerminalProcess
@@ -27,13 +33,14 @@ public final class LiveSession: Identifiable {
     private var signals: any AgentSignalReader
     @ObservationIgnored private var statusObservers: [(SessionStatus) -> Void] = []
 
-    init(record: SessionRecord, process: any TerminalProcess, agent: any AgentRunner) {
+    init(record: SessionRecord, itemState: WorkItemState, process: any TerminalProcess, agent: any AgentRunner) {
         id = UUID()
         itemID = record.itemID
         kind = record.kind
         profile = record.profile
         worktree = record.worktree
         startedAt = record.startedAt
+        self.itemState = itemState
         self.process = process
         self.agent = agent
         signals = agent.signalReader()
@@ -74,6 +81,25 @@ public final class LiveSession: Identifiable {
         await process.terminate()
         // The exit event may still be on its way.
         if status != .stopped { setStatus(.stopped) }
+    }
+
+    /// Only closing the item ends the Session. One that the user resumed on a closed item continues.
+    func updateItemState(_ new: WorkItemState) {
+        if new.isOpen {
+            endsWhenIdle = false
+        } else if itemState.isOpen, isLive {
+            endsWhenIdle = true
+        }
+        itemState = new
+    }
+
+    /// Whether the item was closed and ending the CLI now would not interrupt work.
+    var isDueToEnd: Bool { endsWhenIdle && isLive && !isBusy && !isEnding }
+
+    func endWithItem() async {
+        guard isDueToEnd else { return }
+        endedWithItem = true
+        await end()
     }
 
     /// What the terminal currently shows, as plain text.

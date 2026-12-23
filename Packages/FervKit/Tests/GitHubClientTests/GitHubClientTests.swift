@@ -722,3 +722,16 @@ func readsWhetherAPullRequestCanBeMerged(state: String, review: String?, blocker
         "api", "-i", "repos/acme/web/pulls/7/merge", "--method", "PUT", "--raw-field", "merge_method=squash", "--raw-field", "sha=abc",
     ] + patch + ["state=closed"] + patch + ["state=open"])
 }
+
+@Test(arguments: [
+    (#"{"state":"open"}"#, WorkItemState.open), (#"{"state":"closed"}"#, .closed),
+    (#"{"state":"closed","pull_request":{"merged_at":null}}"#, .closed),
+    (#"{"state":"closed","pull_request":{"merged_at":"2026-01-02T03:04:05Z"}}"#, .merged),
+])
+func readsTheStateWithOneRequest(json: String, state: WorkItemState) async throws {
+    let root = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (client, log) = try makeRecordingClient(directory: root, status: "200 OK", body: json)
+    #expect(try await client.state(of: WorkItemID(repository: "acme/web", number: 7)) == state)
+    #expect(try recordedArguments(log) == ["api", "-i", "repos/acme/web/issues/7"])
+}

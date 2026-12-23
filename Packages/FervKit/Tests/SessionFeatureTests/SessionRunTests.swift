@@ -462,3 +462,67 @@ private final class FakeNotifier: SessionNotifying {
     #expect(fixture.agent.launches.isEmpty)
     #expect(fixture.model.sessions.isEmpty && fixture.model.drafts.isEmpty)
 }
+
+@MainActor
+@Test(arguments: [("<done>", SessionStatus.completed), ("<idle>", .ready)])
+func anIdleSessionEndsWhenItsItemIsClosed(signal: String, status: SessionStatus) async throws {
+    let fixture = RunFixture()
+    let (session, process) = try await fixture.run()
+    process.print(signal)
+    await eventually { session.status == status }
+
+    fixture.model.updateItemStates([item: .open])
+    fixture.model.updateItemStates([WorkItemID(repository: "acme/api", number: 4): .closed])
+    #expect(!session.endsWhenIdle)
+    fixture.model.updateItemStates([item: .closed])
+    await eventually { !session.isLive }
+
+    #expect(process.terminated && session.endedWithItem && !session.failed)
+    #expect(fixture.model.status(of: item) == .stopped)
+    #expect(fixture.worktrees.worktrees == [session.worktree])
+}
+
+@MainActor
+@Test func aWorkingSessionEndsOnlyAfterTheAgentHasFinished() async throws {
+    let fixture = RunFixture()
+    let notifier = FakeNotifier()
+    fixture.model.notifier = notifier
+    let (session, process) = try await fixture.run()
+    // Without a known state, ending the CLI could interrupt work.
+    fixture.model.updateItemStates([item: .closed])
+    #expect(session.endsWhenIdle)
+
+    let busy: [(String, SessionStatus)] = [
+        ("<working>", .running), ("<approval>", .waitingForApproval), ("<question>", .waitingForAnswer), ("<working>", .running),
+    ]
+    for (signal, status) in busy {
+        process.print(signal)
+        await eventually { session.status == status }
+        fixture.model.updateItemStates([item: .closed])
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(!process.terminated)
+    }
+
+    process.print("<done>")
+    await eventually { !session.isLive }
+    #expect(process.terminated)
+    // The user has not seen yet that the agent finished.
+    #expect(notifier.current[item]?.hasPrefix("The agent has finished.") == true)
+}
+
+@MainActor
+@Test func aSessionContinuesWhenItsItemIsReopened() async throws {
+    let fixture = RunFixture()
+    let (session, process) = try await fixture.run()
+    process.print("<working>")
+    await eventually { session.status == .running }
+    fixture.model.updateItemStates([item: .closed])
+    fixture.model.updateItemStates([item: .open])
+    process.print("<done>")
+    await eventually { session.status == .completed }
+    try await Task.sleep(for: .milliseconds(20))
+    #expect(!process.terminated)
+
+    fixture.model.updateItemStates([item: .merged])
+    await eventually { !session.isLive }
+}

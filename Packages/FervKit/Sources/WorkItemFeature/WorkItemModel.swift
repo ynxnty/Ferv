@@ -306,6 +306,22 @@ public final class WorkItemModel {
         }
     }
 
+    /// Asks GitHub for the current state of items in any repository. Items whose state could not be read are left out.
+    public func states(of ids: [WorkItemID]) async -> [WorkItemID: WorkItemState] {
+        var states: [WorkItemID: WorkItemState] = [:]
+        for id in ids {
+            if let until = rateLimitedUntil, now() < until { break }
+            do {
+                states[id] = try await github.state(of: id)
+            } catch {
+                // Other failures show up in the next sync, and the state is asked for again.
+                let failure = Self.failure(from: error)
+                if case .rateLimited = failure { commitSyncFailure(failure, for: id.repository) }
+            }
+        }
+        return states
+    }
+
     /// Prepares the command palette for the registered repositories.
     public func palette(for repositories: [Repository]) -> PaletteModel {
         PaletteModel(repositories: repositories, language: language, cache: cache)

@@ -30,7 +30,7 @@ public struct SessionTab: View {
                             )
                         )
                         if model.sessionsInFront.contains(item.id) {
-                            TerminalPane(session: session)
+                            TerminalPane(session: session, itemState: item.state)
                         } else {
                             DraftComposer(draft: draft, repository: repository, openSettings: openSettings)
                         }
@@ -39,9 +39,9 @@ public struct SessionTab: View {
                     DraftComposer(draft: draft, repository: repository, openSettings: openSettings)
                 }
             } else if let session = model.sessions[item.id] {
-                TerminalPane(session: session)
+                TerminalPane(session: session, itemState: item.state)
             } else if let record = model.records[item.id] {
-                StoppedSessionView(record: record)
+                StoppedSessionView(record: record, itemState: item.state)
             } else if !item.state.isOpen {
                 closedState
             } else if let blocker = model.assignmentBlocker(for: item) {
@@ -74,16 +74,11 @@ public struct SessionTab: View {
     private var closedState: some View {
         VStack(spacing: 12) {
             icon
-            Text(model.translate(closedTitle)).font(.ui(13, .medium)).foregroundStyle(Palette.textStrong)
+            Text(model.translate(item.state.closedTitle(for: item.kind))).font(.ui(13, .medium)).foregroundStyle(Palette.textStrong)
             if item.state == .closed {
                 Text(model.translate("Reopen to assign a session.")).font(.ui(12)).foregroundStyle(Palette.textMuted)
             }
         }
-    }
-
-    private var closedTitle: String {
-        if item.state == .merged { return "Pull request is merged" }
-        return item.kind == .pullRequest ? "Pull request is closed" : "Issue is closed"
     }
 
     private var icon: some View {

@@ -69,6 +69,7 @@ GitHub の Issue / Pull Request を起点に、ローカルのコーディング
 | SESS-12 | P2 | PR にも Assign できる。PR のブランチで動かし、レビュー対応、CI 修正、Rebase のプリセットを選べる。CI が失敗していれば CI 修正を、それ以外はレビュー対応を初期値にする |
 | SESS-14 | P2 | PR の Session では、変更を確認してから既存の PR に push できる。Rebase などで履歴が変わった場合は、置き換えられるコミットと `--force-with-lease` を使うことを確認画面に示す。worktree に取り込んだことのないコミットが GitHub にあれば push しない |
 | SESS-15 | P2 | fork から作られた PR には Assign できず、理由を表示する。push 先が別のリポジトリになり、外部のコードを手元で動かすことにもなるため |
+| SESS-16 | P2 | Ferv の外で Issue がクローズされるか、PR がマージまたはクローズされると、その Session を終了する。実行中なら完了を待つ。承認待ち、質問待ち、状態不明なら、クローズ済みと表示して利用者に任せる。終了後は「停止」として残り、再開した Session は自動で終了しない。worktree は削除しない |
 
 ## worktree
 
