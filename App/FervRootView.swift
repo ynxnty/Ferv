@@ -16,6 +16,7 @@ struct FervRootView: View {
     @State private var settingsOpen = false
     @State private var pullRequest: PullRequestModel?
     @State private var push: PushModel?
+    @State private var closing: ClosingModel?
 
     let git: any GitPublishing
     let github: any GitHubPullRequests
@@ -77,6 +78,10 @@ struct FervRootView: View {
             }
             .preferredColorScheme(model.colorScheme)
         }
+        .sheet(item: $closing) { closing in
+            ClosingDialog(model: closing, onClosed: finish)
+                .preferredColorScheme(model.colorScheme)
+        }
         .sheet(item: $worktrees.pendingRemoval) { pending in
             RemoveWorktreeDialog(pending: pending)
                 .environment(worktrees)
@@ -110,6 +115,17 @@ struct FervRootView: View {
             guard phase == .active, let repository = repositories.selectedRepository else { return }
             Task { await workItems.sync(repository: repository, trigger: .appBecameActive) }
             Task { await reconcileWorktrees() }
+        }
+    }
+
+    /// GitHub has accepted the merge or close. Only now local work is cleaned up.
+    private func finish(_ closing: ClosingModel) {
+        Task {
+            if let repository = repositories.repository(named: closing.item.id.repository) {
+                let worktree = closing.removesWorktree ? closing.localWork.worktree : nil
+                await sessions.finish(closing.item.id, removing: worktree, in: repository)
+            }
+            await workItems.refreshAfterClosing(closing.item.id)
         }
     }
 
@@ -158,6 +174,10 @@ struct FervRootView: View {
                     workItems.detailTab = .session
                 }
             })
+        }
+        slots.close = { item, action in
+            guard let repository = repositories.repository(named: item.id.repository) else { return }
+            closing = workItems.closing(item, by: action, localWork: sessions.localWork(for: item, in: repository))
         }
         slots.session = { item in
             guard let repository = repositories.repository(named: item.id.repository) else { return nil }

@@ -328,3 +328,22 @@ private func makePullRequest(number: Int = 7, ci: WorkItemCIStatus = .passed, fo
     #expect(fixture.model.sessions[pull.id]?.worktree == issueSession.worktree)
     #expect(await fixture.git.fastForwarded == [issueSession.worktree.path])
 }
+
+@MainActor
+@Test func finishingAnItemEndsItsSessionAndAsksBeforeLosingWork() async throws {
+    let fixture = RunFixture()
+    let (session, process) = try await fixture.run()
+    process.print("<working>")
+    await eventually { session.status == .running }
+    await fixture.model.openDraft(for: makeIssue(), in: web)
+    let work = fixture.model.localWork(for: makeIssue(), in: web)
+    #expect(work == LocalWork(hasDraft: true, liveSession: .running, worktree: session.worktree))
+
+    await fixture.git.set(unsaved: UnsavedWork(uncommittedFiles: ["a"]), at: session.worktree.path)
+    await fixture.model.finish(item, removing: work.worktree, in: web)
+
+    #expect(process.terminated)
+    #expect(fixture.model.drafts.isEmpty)
+    #expect(fixture.worktrees.pendingRemoval?.worktree == session.worktree)
+    #expect(await fixture.git.discarded.isEmpty)
+}

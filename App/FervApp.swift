@@ -36,7 +36,8 @@ struct FervApp: App {
         ))
         _workItems = State(initialValue: WorkItemModel(
             github: github,
-            cache: FileWorkItemCache()
+            cache: FileWorkItemCache(),
+            mergeMethods: UserDefaultsMergeMethodStore()
         ))
         _worktrees = State(initialValue: worktrees)
         let sessions = SessionModel(

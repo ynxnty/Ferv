@@ -42,6 +42,24 @@ private final class InMemoryWorkItemCache: WorkItemCache {
     }
 }
 
+private final class InMemoryMergeMethods: MergeMethodStore {
+    var methods: [String: MergeMethod] = [:]
+    func method(for repository: String) -> MergeMethod? { methods[repository] }
+    func save(_ method: MergeMethod, for repository: String) { methods[repository] = method }
+}
+
+private extension WorkItemModel {
+    convenience init(
+        github: FakeGitHub, cache: any WorkItemCache, language: Language = .en,
+        now: @escaping @Sendable () -> Date = { Date() }, autoSyncInterval: Duration = .seconds(60)
+    ) {
+        self.init(
+            github: github, cache: cache, mergeMethods: InMemoryMergeMethods(), language: language, now: now,
+            autoSyncInterval: autoSyncInterval
+        )
+    }
+}
+
 private final class TestClock: @unchecked Sendable {
     private let lock = NSLock()
     private var current: Date
@@ -65,7 +83,7 @@ private final class TestClock: @unchecked Sendable {
     func callAsFunction() -> Date { now }
 }
 
-private actor FakeGitHub: GitHub, GitHubEditing, GitHubPullRequests {
+private actor FakeGitHub: GitHub, GitHubEditing, GitHubPullRequests, GitHubClosing {
     var itemsResult: Result<[WorkItemSummary], GitHubAPIError>
     var detailResult: Result<WorkItemDetail, GitHubAPIError>
     private(set) var itemCalls: [String] = []
@@ -147,6 +165,13 @@ private actor FakeGitHub: GitHub, GitHubEditing, GitHubPullRequests {
         try record("pull \(pullRequest.title) | \(pullRequest.source) > \(pullRequest.target)")
         return 21
     }
+
+    var options = MergeOptions(methods: [.merge, .squash])
+
+    func set(options: MergeOptions) { self.options = options }
+    func mergeOptions(for id: WorkItemID) async throws -> MergeOptions { options }
+    func merge(_ id: WorkItemID, method: MergeMethod, commit: String?) async throws { try record("\(method) \(commit ?? "")") }
+    func setOpen(_ isOpen: Bool, _ id: WorkItemID) async throws { try record(isOpen ? "reopen" : "close") }
 
     private func record(_ change: String) throws {
         if let changeFailure { throw changeFailure }
@@ -569,7 +594,7 @@ private func makeDetail(number: Int, repository: String = "acme/web", title: Str
         WorkItemDetail(
             id: WorkItemID(repository: "acme/web", number: 7), kind: .pullRequest, title: "Fix", state: .open, author: author,
             createdAt: Date(timeIntervalSince1970: 0), updatedAt: Date(timeIntervalSince1970: 0),
-            commits: [WorkItemCommit(sha: "abc", message: "Fix", author: author, date: Date(timeIntervalSince1970: 0))]
+            headSHA: "abc"
         )
     }
     let fake = FakeGitHub(detailResult: .success(pull("bob")))
@@ -626,4 +651,74 @@ private func makeDetail(number: Int, repository: String = "acme/web", title: Str
     new.source = "fix"
     #expect(await new.submit()?.number == 21)
     #expect(await fake.changes == ["pull Fix | fix > main"])
+}
+
+private func makePull() -> WorkItemDetail {
+    WorkItemDetail(
+        id: WorkItemID(repository: "acme/web", number: 7), kind: .pullRequest, title: "Fix", state: .open, author: "bob",
+        createdAt: Date(timeIntervalSince1970: 0), updatedAt: Date(timeIntervalSince1970: 0),
+        headSHA: "abc"
+    )
+}
+
+@MainActor
+@Test func theMergeMethodChosenLastIsOfferedFirst() async {
+    let fake = FakeGitHub()
+    let model = WorkItemModel(github: fake, cache: InMemoryWorkItemCache())
+    let first = model.closing(makePull(), by: .merge, localWork: LocalWork())
+    #expect(!first.canSubmit)
+    await first.load()
+    #expect(first.method == .merge)
+    first.method = .squash
+    #expect(await first.submit())
+    #expect(await fake.changes == ["squash abc"])
+
+    let second = model.closing(makePull(), by: .merge, localWork: LocalWork())
+    await second.load()
+    #expect(second.method == .squash)
+
+    // A method that is no longer allowed is not offered.
+    await fake.set(options: MergeOptions(methods: [.rebase]))
+    await second.load()
+    #expect(second.method == .rebase)
+}
+
+@MainActor
+@Test func aBlockedPullRequestCannotBeMerged() async {
+    let fake = FakeGitHub()
+    await fake.set(options: MergeOptions(methods: [.merge], blocker: .reviewRequired))
+    let closing = WorkItemModel(github: fake, cache: InMemoryWorkItemCache()).closing(makePull(), by: .merge, localWork: LocalWork())
+    await closing.load()
+    #expect(!closing.canSubmit)
+    #expect(await !closing.submit())
+    #expect(await fake.changes.isEmpty)
+}
+
+@MainActor
+@Test func aRefusedMergeIsReportedAsNotDone() async {
+    let fake = FakeGitHub()
+    let model = WorkItemModel(github: fake, cache: InMemoryWorkItemCache())
+    let closing = model.closing(makePull(), by: .merge, localWork: LocalWork())
+    await closing.load()
+    closing.method = .squash
+    await fake.setChangeFailure(.server("Head branch was modified"))
+
+    // The caller only ends the session and removes the worktree after `true`.
+    #expect(await !closing.submit())
+    #expect(closing.failure == "Head branch was modified")
+    let next = model.closing(makePull(), by: .merge, localWork: LocalWork())
+    await next.load()
+    #expect(next.method == .merge)
+}
+
+@MainActor
+@Test func closingAndReopening() async {
+    let fake = FakeGitHub(detailResult: .success(makePull()))
+    let model = WorkItemModel(github: fake, cache: InMemoryWorkItemCache())
+    let closing = model.closing(makePull(), by: .close, localWork: LocalWork())
+    await closing.load()
+    #expect(closing.options == nil)
+    #expect(await closing.submit())
+    await model.reopen(makePull().id)
+    #expect(await fake.changes == ["close", "reopen"])
 }

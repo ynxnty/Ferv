@@ -86,6 +86,7 @@ private struct WorkItemDetailHeader: View {
                 HStack(spacing: 8) {
                     slots.actions(item)
                     if item.kind == .pullRequest, item.state.isOpen { ReviewButton(item: item) }
+                    ClosingButtons(item: item)
                 }
             }
             HStack(spacing: 8) {
