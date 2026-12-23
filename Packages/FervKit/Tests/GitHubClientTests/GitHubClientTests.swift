@@ -157,6 +157,92 @@ private func writeExecutable(_ script: String, to url: URL) throws {
     #expect(!String(reflecting: token).contains("gho_secret_token_value"))
 }
 
+@Test func looksUpAnExistingGitHubRepository() async throws {
+    let root = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let bin = root.appendingPathComponent("bin")
+    let gh = bin.appendingPathComponent("gh")
+    try writeExecutable("""
+    #!/bin/sh
+    if [ "$1" = "api" ] && [ "$2" = "repos/acme/web" ]; then
+        echo "Acme/Web"
+        exit 0
+    fi
+    exit 1
+    """, to: gh)
+
+    let client = GitHubClient(
+        environment: ["PATH": bin.path],
+        homeDirectory: root.appendingPathComponent("home"),
+        homebrewDirectories: []
+    )
+
+    #expect(await client.lookupRepository("acme/web") == .found(fullName: "Acme/Web"))
+}
+
+@Test func reportsWhenAGitHubRepositoryDoesNotExist() async throws {
+    let root = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let bin = root.appendingPathComponent("bin")
+    let gh = bin.appendingPathComponent("gh")
+    try writeExecutable("""
+    #!/bin/sh
+    echo "gh: Not Found (HTTP 404)" >&2
+    exit 1
+    """, to: gh)
+
+    let client = GitHubClient(
+        environment: ["PATH": bin.path],
+        homeDirectory: root.appendingPathComponent("home"),
+        homebrewDirectories: []
+    )
+
+    #expect(await client.lookupRepository("acme/missing") == .notFound)
+}
+
+@Test func reportsRepositoryLookupUnavailableWhenAuthenticationFailed() async throws {
+    let root = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let bin = root.appendingPathComponent("bin")
+    let gh = bin.appendingPathComponent("gh")
+    try writeExecutable("""
+    #!/bin/sh
+    echo "To get started with GitHub CLI, please run: gh auth login" >&2
+    exit 4
+    """, to: gh)
+
+    let client = GitHubClient(
+        environment: ["PATH": bin.path],
+        homeDirectory: root.appendingPathComponent("home"),
+        homebrewDirectories: []
+    )
+
+    #expect(await client.lookupRepository("acme/web") == .unavailable)
+}
+
+@Test func readsTheOpenItemCountForARepository() async throws {
+    let root = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let bin = root.appendingPathComponent("bin")
+    let gh = bin.appendingPathComponent("gh")
+    try writeExecutable("""
+    #!/bin/sh
+    if [ "$1" = "api" ] && [ "$2" = "repos/acme/web" ]; then
+        echo "7"
+        exit 0
+    fi
+    exit 1
+    """, to: gh)
+
+    let client = GitHubClient(
+        environment: ["PATH": bin.path],
+        homeDirectory: root.appendingPathComponent("home"),
+        homebrewDirectories: []
+    )
+
+    #expect(await client.openItemCount("acme/web") == 7)
+}
+
 @Test func tokenProviderCanBeSwappedWithoutChangingTheClient() async throws {
     let root = try makeTempDirectory()
     defer { try? FileManager.default.removeItem(at: root) }

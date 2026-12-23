@@ -265,5 +265,16 @@
  "Install GitHub CLI with `brew install gh`, then check again.": "GitHub CLI を `brew install gh` でインストールしてから再確認してください。",
  "Run `gh auth login` in a terminal, then check again.": "ターミナルで `gh auth login` を実行してから再確認してください。",
  "Could not reach GitHub. Check your network connection and try again.": "GitHubに接続できませんでした。ネットワーク接続を確認して再試行してください。",
- "Unavailable": "利用不可"
+ "Unavailable": "利用不可",
+ "Enter a GitHub repository URL or owner/name.": "GitHubリポジトリのURLまたは owner/name を入力してください。",
+ "Enter a local path.": "ローカルパスを入力してください。",
+ "The local path is not a Git repository.": "ローカルパスはGitリポジトリではありません。",
+ "No remote matches {{expected}}.": "{{expected}} に一致する remote がありません。",
+ "The remote does not match {{expected}}. Found: {{found}}": "remote が {{expected}} と一致しません。検出: {{found}}",
+ "GitHub repository {{name}} was not found.": "GitHubリポジトリ {{name}} が見つかりません。",
+ "Could not check GitHub. Check your GitHub connection in Settings.": "GitHubを確認できませんでした。設定でGitHubの接続を確認してください。",
+ "No repositories yet.": "リポジトリはまだありません。",
+ "No repository selected": "リポジトリが選択されていません",
+ "Select or register a repository from the sidebar.": "サイドバーからリポジトリを選択または登録してください。",
+ "Registering…": "登録中…"
 }

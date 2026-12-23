@@ -62,6 +62,27 @@ public struct GitHubClient: GitHub {
         guard let path = await locateExecutable() else { return nil }
         return await tokenProvider.token(executablePath: path)
     }
+
+    public func lookupRepository(_ fullName: String) async -> GitHubRepositoryLookup {
+        guard let path = await locateExecutable() else { return .unavailable }
+        let output = await ProcessRunner.run(path, ["api", "repos/\(fullName)", "--jq", ".full_name"])
+        if output.exitCode == 0 {
+            let canonical = output.standardOutput.trimmingCharacters(in: .whitespacesAndNewlines)
+            return canonical.isEmpty ? .unavailable : .found(fullName: canonical)
+        }
+        let error = output.standardError.lowercased()
+        if error.contains("not found") || error.contains("http 404") {
+            return .notFound
+        }
+        return .unavailable
+    }
+
+    public func openItemCount(_ fullName: String) async -> Int? {
+        guard let path = await locateExecutable() else { return nil }
+        let output = await ProcessRunner.run(path, ["api", "repos/\(fullName)", "--jq", ".open_issues_count"])
+        guard output.exitCode == 0 else { return nil }
+        return Int(output.standardOutput.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
 }
 
 /// Obtains an API token from `gh auth token`.

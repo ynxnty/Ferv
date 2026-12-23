@@ -19,6 +19,8 @@ let package = Package(
         .testTarget(name: "SettingsFeatureTests", dependencies: ["Domain", "SettingsFeature"]),
         .testTarget(name: "AgentClientTests", dependencies: ["Domain", "AgentClient"]),
         .testTarget(name: "GitHubClientTests", dependencies: ["Domain", "GitHubClient"]),
+        .testTarget(name: "GitClientTests", dependencies: ["Domain", "GitClient"]),
+        .testTarget(name: "RepositoryFeatureTests", dependencies: ["Domain", "RepositoryFeature"]),
     ]
     + features.map { .target(name: $0, dependencies: ["Domain", "DesignSystem"]) }
     + clients.map { .target(name: $0, dependencies: ["Domain"]) }
