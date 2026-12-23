@@ -15,6 +15,7 @@ public enum WorkItemSyncTrigger: Equatable, Sendable {
 
 public enum WorkItemDetailTab: Hashable, Sendable {
     case overview
+    case session
     case commits
     case files
 }

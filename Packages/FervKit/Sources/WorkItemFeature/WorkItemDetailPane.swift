@@ -5,6 +5,7 @@ import SwiftUI
 /// The selected item: its header, tabs, and metadata.
 public struct WorkItemDetailPane: View {
     @Environment(WorkItemModel.self) private var model
+    @Environment(\.workItemSlots) private var slots
 
     public init() {}
 
@@ -15,6 +16,8 @@ public struct WorkItemDetailPane: View {
                 Divider()
                 switch model.visibleDetailTab {
                 case .overview: OverviewTab(item: detail)
+                case .session:
+                    if let session = slots.session(detail) { session } else { OverviewTab(item: detail) }
                 case .commits: CommitsTab(item: detail)
                 case .files: FilesTab(item: detail)
                 }
@@ -44,6 +47,7 @@ public struct WorkItemDetailPane: View {
 
 private struct WorkItemDetailHeader: View {
     @Environment(WorkItemModel.self) private var model
+    @Environment(\.workItemSlots) private var slots
     let item: WorkItemDetail
     @Namespace private var tabs
 
@@ -71,11 +75,15 @@ private struct WorkItemDetailHeader: View {
             .frame(minHeight: 24)
             .padding(.bottom, 6)
 
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(item.title).font(.ui(18, .semibold)).foregroundStyle(Palette.text)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-                Badge(text: model.translate(item.state.title), variant: item.state.isOpen ? .solid : .secondary)
+            HStack(alignment: .top, spacing: 12) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(item.title).font(.ui(18, .semibold)).foregroundStyle(Palette.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                    Badge(text: model.translate(item.state.title), variant: item.state.isOpen ? .solid : .secondary)
+                }
+                Spacer(minLength: 0)
+                HStack(spacing: 8) { slots.actions(item) }
             }
             HStack(spacing: 8) {
                 Text(item.author).fontWeight(.medium).foregroundStyle(Palette.textStrong)
@@ -94,6 +102,7 @@ private struct WorkItemDetailHeader: View {
 
             HStack(spacing: 20) {
                 tab(.overview, "Overview", count: item.comments.count)
+                if slots.session(item) != nil { tab(.session, "Session", icon: "terminal") }
                 if item.kind == .pullRequest {
                     tab(.commits, "Commits", icon: "smallcircle.filled.circle", count: item.commits.count)
                     tab(.files, "Files Changed", icon: "plusminus", count: item.files.count)
@@ -106,7 +115,7 @@ private struct WorkItemDetailHeader: View {
         .padding(.top, 14)
     }
 
-    private func tab(_ tab: WorkItemDetailTab, _ title: String, icon: String? = nil, count: Int) -> some View {
+    private func tab(_ tab: WorkItemDetailTab, _ title: String, icon: String? = nil, count: Int? = nil) -> some View {
         let active = model.visibleDetailTab == tab
         return Button {
             withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { model.detailTab = tab }
@@ -115,7 +124,7 @@ private struct WorkItemDetailHeader: View {
                 HStack(spacing: 5) {
                     if let icon { Image(systemName: icon).font(.ui(11)) }
                     Text(model.translate(title))
-                    CountPill(count: count)
+                    if let count { CountPill(count: count) }
                 }
                 .font(.ui(12, .medium))
                 .foregroundStyle(active ? Palette.text : Palette.textMuted)

@@ -16,3 +16,18 @@ import Testing
 
     #expect(UserDefaultsWorktreeStore(defaults: defaults).load() == [worktree])
 }
+
+@Test func sessionDraftsRoundTrip() {
+    let suite = "ferv.draft-tests.\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let draft = SessionDraft(
+        itemID: WorkItemID(repository: "acme/web", number: 4), kind: .issue, profile: .devinCLI, branch: "feat/issue-4",
+        preset: .issueImplement, prompt: "Edited", isPromptEdited: true,
+        input: PromptInput(id: 4, title: "T", description: "D", branch: "b", targetBranch: "", ciSummary: "", latestReview: "")
+    )
+
+    UserDefaultsSessionDraftStore(defaults: defaults).save([draft])
+
+    #expect(UserDefaultsSessionDraftStore(defaults: defaults).load() == [draft])
+}

@@ -1,0 +1,118 @@
+import DesignSystem
+import Domain
+import SwiftUI
+
+/// The Session tab of an item's details: the draft, or an invitation to assign.
+public struct SessionTab: View {
+    @Environment(SessionModel.self) private var model
+    private let item: WorkItemDetail
+    private let repository: Repository
+    private let openSettings: () -> Void
+
+    public init(item: WorkItemDetail, repository: Repository, openSettings: @escaping () -> Void) {
+        self.item = item
+        self.repository = repository
+        self.openSettings = openSettings
+    }
+
+    public var body: some View {
+        Group {
+            if !item.state.isOpen {
+                closedState
+            } else if let draft = model.drafts[item.id] {
+                DraftComposer(draft: draft, repository: repository, openSettings: openSettings)
+            } else {
+                emptyState
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Palette.surfaceMuted.opacity(0.5))
+        .task(id: item.id) {
+            await model.refreshBranches(in: repository)
+            model.dropMissingWorktrees(in: repository)
+        }
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 12) {
+            icon
+            Text(model.translate("No session assigned")).font(.ui(13, .medium)).foregroundStyle(Palette.textStrong)
+            Button(model.translate("Assign")) { Task { await model.openDraft(for: item, in: repository) } }
+                .buttonStyle(PrimaryButtonStyle())
+        }
+    }
+
+    private var closedState: some View {
+        VStack(spacing: 12) {
+            icon
+            Text(model.translate(closedTitle)).font(.ui(13, .medium)).foregroundStyle(Palette.textStrong)
+            if item.state == .closed {
+                Text(model.translate("Reopen to assign a session.")).font(.ui(12)).foregroundStyle(Palette.textMuted)
+            }
+        }
+    }
+
+    private var closedTitle: String {
+        if item.state == .merged { return "Pull request is merged" }
+        return item.kind == .pullRequest ? "Pull request is closed" : "Issue is closed"
+    }
+
+    private var icon: some View {
+        Image(systemName: "terminal")
+            .font(.ui(14))
+            .foregroundStyle(Palette.onPrimary)
+            .frame(width: 36, height: 36)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Palette.primary))
+    }
+}
+
+/// Assigns with the default CLI Profile, or with one chosen from the menu.
+public struct AssignButton: View {
+    @Environment(SessionModel.self) private var model
+    private let item: WorkItemDetail
+    private let repository: Repository
+    private let openSettings: () -> Void
+    private let onAssign: () -> Void
+
+    public init(
+        item: WorkItemDetail, repository: Repository, openSettings: @escaping () -> Void, onAssign: @escaping () -> Void
+    ) {
+        self.item = item
+        self.repository = repository
+        self.openSettings = openSettings
+        self.onAssign = onAssign
+    }
+
+    public var body: some View {
+        if item.state.isOpen {
+            Menu {
+                Section(model.translate("Prepare Prompt With")) {
+                    ForEach(model.selectableProfiles, id: \.permissionMode) { profile in
+                        Button { assign(profile) } label: {
+                            Text(verbatim: "\(profile.name) · \(profile.model)")
+                            Text(model.translate(profile.permissionMode.label))
+                        }
+                    }
+                }
+                Divider()
+                Button(action: openSettings) {
+                    Label(model.translate("Configure Profiles & Templates..."), systemImage: "slider.horizontal.3")
+                }
+            } label: {
+                Text(model.translate("Assign"))
+            } primaryAction: {
+                assign(nil)
+            }
+            .menuStyle(.button)
+            .controlSize(.large)
+            .fixedSize()
+            .help(model.translate("Choose CLI profile"))
+        }
+    }
+
+    private func assign(_ profile: CLIProfile?) {
+        onAssign()
+        Task { await model.openDraft(for: item, in: repository, profile: profile) }
+    }
+}

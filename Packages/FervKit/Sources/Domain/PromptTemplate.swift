@@ -42,11 +42,11 @@ public struct PromptTemplate: Codable, Equatable, Sendable, Identifiable {
 }
 
 /// The values substituted into a prompt template.
-public struct PromptInput: Equatable, Sendable {
+public struct PromptInput: Codable, Equatable, Sendable {
     public let id: Int
     public let title: String
     public let description: String
-    public let branch: String
+    public var branch: String
     public let targetBranch: String
     public let ciSummary: String
     public let latestReview: String
