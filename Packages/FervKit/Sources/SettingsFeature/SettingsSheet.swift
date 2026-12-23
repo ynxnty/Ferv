@@ -154,10 +154,10 @@ struct GeneralSettings: View {
                 if case .connected(let username) = model.githubConnection {
                     Text(model.translate("Connected to GitHub as @{{username}}", ["username": username]))
                         .font(.ui(12, .medium)).foregroundStyle(Palette.successText)
-                } else if let guidance = model.githubGuidance {
-                    Text(guidance).font(.ui(11)).foregroundStyle(Palette.textMuted)
+                } else if let setup = model.githubSetup {
+                    Text(setup.guidance).font(.ui(11)).foregroundStyle(Palette.textMuted)
                         .fixedSize(horizontal: false, vertical: true)
-                    if let command = model.githubSetupCommand {
+                    if let command = setup.command {
                         Text(command).font(.mono(11)).foregroundStyle(Palette.textSecondary)
                             .padding(.horizontal, 10).padding(.vertical, 8)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -181,29 +181,31 @@ struct GeneralSettings: View {
     }
 
     private var githubStatusChip: some View {
-        let checking = model.isCheckingGitHub || model.githubConnection == nil
-        let connected = model.githubConnection.map {
-            if case .connected = $0 { return true }
-            return false
-        } ?? false
-        let text: String
-        if checking {
-            text = model.translate("Checking…")
-        } else if connected {
-            text = model.translate("Connected")
-        } else if model.githubConnection == .notInstalled {
-            text = model.translate("Not found")
+        let presentation: (text: String, positive: Bool, warning: Bool)
+        if model.isCheckingGitHub || model.githubConnection == nil {
+            presentation = (model.translate("Checking…"), false, false)
         } else {
-            text = model.translate("Not connected")
+            switch model.githubConnection {
+            case .connected:
+                presentation = (model.translate("Connected"), true, false)
+            case .notInstalled:
+                presentation = (model.translate("Not found"), false, true)
+            case .notLoggedIn:
+                presentation = (model.translate("Not connected"), false, true)
+            case .unavailable:
+                presentation = (model.translate("Unavailable"), false, true)
+            case .none:
+                presentation = (model.translate("Checking…"), false, false)
+            }
         }
         return HStack(spacing: 4) {
-            if connected { Image(systemName: "checkmark.circle.fill").font(.ui(10)) }
-            Text(text)
+            if presentation.positive { Image(systemName: "checkmark.circle.fill").font(.ui(10)) }
+            Text(presentation.text)
         }
         .font(.ui(10, .medium))
         .padding(.horizontal, 8).padding(.vertical, 2)
-        .foregroundStyle(connected ? Palette.successText : ((!checking && model.githubConnection == .notInstalled) ? Palette.warningText : Palette.textMuted))
-        .background(Capsule().fill(connected ? Palette.successBg : ((!checking && model.githubConnection == .notInstalled) ? Palette.warningBg : Palette.subtle)))
+        .foregroundStyle(presentation.positive ? Palette.successText : (presentation.warning ? Palette.warningText : Palette.textMuted))
+        .background(Capsule().fill(presentation.positive ? Palette.successBg : (presentation.warning ? Palette.warningBg : Palette.subtle)))
     }
 
     private func languageOption(_ lang: Language, title: String, subtitle: String) -> some View {

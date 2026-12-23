@@ -85,8 +85,6 @@ private actor FakeGitHub: GitHub {
         self.currentToken = token
     }
 
-    func setState(_ state: GitHubConnectionState) { self.state = state }
-
     func locateExecutable() async -> String? { "/opt/homebrew/bin/gh" }
     func connection() async -> GitHubConnectionState { state }
     func token() async -> GitHubToken? { currentToken }
@@ -276,7 +274,7 @@ private actor FakeGitHub: GitHub {
     await model.refreshGitHub()
 
     #expect(model.githubConnection == .connected(username: "octocat"))
-    #expect(model.githubGuidance == nil)
+    #expect(model.githubSetup == nil)
     #expect(!model.isCheckingGitHub)
 }
 
@@ -291,8 +289,10 @@ private actor FakeGitHub: GitHub {
     await model.refreshGitHub()
 
     #expect(model.githubConnection == .notInstalled)
-    #expect(model.githubGuidance == "Install GitHub CLI with `brew install gh`, then check again.")
-    #expect(model.githubSetupCommand == "brew install gh")
+    #expect(model.githubSetup == SettingsModel.GitHubSetup(
+        guidance: "Install GitHub CLI with `brew install gh`, then check again.",
+        command: "brew install gh"
+    ))
 }
 
 @MainActor
@@ -306,8 +306,27 @@ private actor FakeGitHub: GitHub {
     await model.refreshGitHub()
 
     #expect(model.githubConnection == .notLoggedIn)
-    #expect(model.githubGuidance == "Run `gh auth login` in a terminal, then check again.")
-    #expect(model.githubSetupCommand == "gh auth login")
+    #expect(model.githubSetup == SettingsModel.GitHubSetup(
+        guidance: "Run `gh auth login` in a terminal, then check again.",
+        command: "gh auth login"
+    ))
+}
+
+@MainActor
+@Test func refreshGitHubShowsNetworkGuidanceWhenGitHubIsUnreachable() async {
+    let model = SettingsModel(
+        repository: InMemorySettingsRepository(),
+        agentClient: FakeAgentCLI(),
+        github: FakeGitHub(state: .unavailable)
+    )
+
+    await model.refreshGitHub()
+
+    #expect(model.githubConnection == .unavailable)
+    #expect(model.githubSetup == SettingsModel.GitHubSetup(
+        guidance: "Could not reach GitHub. Check your network connection and try again.",
+        command: nil
+    ))
 }
 
 @MainActor
@@ -320,5 +339,5 @@ private actor FakeGitHub: GitHub {
 
     await model.refreshGitHub()
 
-    #expect(model.githubGuidance == "ターミナルで `gh auth login` を実行してから再確認してください。")
+    #expect(model.githubSetup?.guidance == "ターミナルで `gh auth login` を実行してから再確認してください。")
 }

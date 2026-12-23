@@ -24,77 +24,43 @@ public struct GitHubClient: GitHub {
     }
 
     public func locateExecutable() async -> String? {
-        for directory in searchDirectories() {
-            let candidate = URL(fileURLWithPath: directory).appendingPathComponent("gh").path
-            if isExecutable(candidate) { return candidate }
-        }
-        return nil
+        ExecutableLocator.locate(
+            "gh",
+            environment: environment,
+            homeDirectory: homeDirectory,
+            extraDirectories: homebrewDirectories
+        )
     }
 
     public func connection() async -> GitHubConnectionState {
         guard let path = await locateExecutable() else { return .notInstalled }
-        let output = await run(path, ["api", "user", "--jq", ".login"])
-        guard output.exitCode == 0 else { return .notLoggedIn }
+        // Reading the saved username works even when GitHub is unreachable.
+        if let username = await configuredUsername(path) {
+            return .connected(username: username)
+        }
+        let output = await ProcessRunner.run(path, ["api", "user", "--jq", ".login"])
+        if output.exitCode == 0 {
+            let username = output.standardOutput.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !username.isEmpty { return .connected(username: username) }
+            return .unavailable
+        }
+        let error = output.standardError.lowercased()
+        if output.exitCode == 4 || error.contains("not logged") || error.contains("auth login") {
+            return .notLoggedIn
+        }
+        return .unavailable
+    }
+
+    private func configuredUsername(_ path: String) async -> String? {
+        let output = await ProcessRunner.run(path, ["config", "get", "-h", "github.com", "user"])
+        guard output.exitCode == 0 else { return nil }
         let username = output.standardOutput.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !username.isEmpty else { return .notLoggedIn }
-        return .connected(username: username)
+        return username.isEmpty ? nil : username
     }
 
     public func token() async -> GitHubToken? {
         guard let path = await locateExecutable() else { return nil }
         return await tokenProvider.token(executablePath: path)
-    }
-
-    private func searchDirectories() -> [String] {
-        var directories: [String] = []
-        if let path = environment["PATH"] {
-            directories += path.split(separator: ":").map(String.init).filter { !$0.isEmpty }
-        }
-        directories += homebrewDirectories.map(\.path)
-        directories.append(homeDirectory.appendingPathComponent(".local/bin").path)
-        return directories
-    }
-
-    private func isExecutable(_ path: String) -> Bool {
-        var isDirectory: ObjCBool = false
-        return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory)
-            && !isDirectory.boolValue
-            && FileManager.default.isExecutableFile(atPath: path)
-    }
-}
-
-struct ProcessOutput: Sendable {
-    let exitCode: Int32
-    let standardOutput: String
-    let standardError: String
-}
-
-func run(_ executablePath: String, _ arguments: [String]) async -> ProcessOutput {
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: executablePath)
-    process.arguments = arguments
-    process.standardInput = FileHandle.nullDevice
-    let outputPipe = Pipe()
-    let errorPipe = Pipe()
-    process.standardOutput = outputPipe
-    process.standardError = errorPipe
-
-    do {
-        try process.run()
-        let output = outputPipe.fileHandleForReading.readDataToEndOfFile()
-        let error = errorPipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        return ProcessOutput(
-            exitCode: process.terminationStatus,
-            standardOutput: String(decoding: output, as: UTF8.self),
-            standardError: String(decoding: error, as: UTF8.self)
-        )
-    } catch {
-        return ProcessOutput(
-            exitCode: -1,
-            standardOutput: "",
-            standardError: error.localizedDescription
-        )
     }
 }
 
@@ -103,7 +69,7 @@ public struct GhTokenProvider: GitHubTokenProvider {
     public init() {}
 
     public func token(executablePath: String) async -> GitHubToken? {
-        let output = await run(executablePath, ["auth", "token"])
+        let output = await ProcessRunner.run(executablePath, ["auth", "token"])
         guard output.exitCode == 0 else { return nil }
         let value = output.standardOutput.trimmingCharacters(in: .whitespacesAndNewlines)
         return value.isEmpty ? nil : GitHubToken(value)

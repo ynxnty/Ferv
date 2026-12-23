@@ -58,8 +58,8 @@ private func writeExecutable(_ script: String, to url: URL) throws {
     let gh = bin.appendingPathComponent("gh")
     try writeExecutable("""
     #!/bin/sh
-    echo "You are not logged into any GitHub hosts. To log in, run: gh auth login" >&2
-    exit 1
+    echo "To get started with GitHub CLI, please run: gh auth login" >&2
+    exit 4
     """, to: gh)
 
     let client = GitHubClient(
@@ -69,6 +69,50 @@ private func writeExecutable(_ script: String, to url: URL) throws {
     )
 
     #expect(await client.connection() == .notLoggedIn)
+}
+
+@Test func readsTheSavedUsernameWithoutCallingTheNetwork() async throws {
+    let root = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let bin = root.appendingPathComponent("bin")
+    let gh = bin.appendingPathComponent("gh")
+    try writeExecutable("""
+    #!/bin/sh
+    if [ "$1" = "config" ] && [ "$2" = "get" ]; then
+        echo "octocat"
+        exit 0
+    fi
+    echo "network is unreachable" >&2
+    exit 1
+    """, to: gh)
+
+    let client = GitHubClient(
+        environment: ["PATH": bin.path],
+        homeDirectory: root.appendingPathComponent("home"),
+        homebrewDirectories: []
+    )
+
+    #expect(await client.connection() == .connected(username: "octocat"))
+}
+
+@Test func reportsUnavailableWhenGhCannotReachGitHub() async throws {
+    let root = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let bin = root.appendingPathComponent("bin")
+    let gh = bin.appendingPathComponent("gh")
+    try writeExecutable("""
+    #!/bin/sh
+    echo "dial tcp: lookup api.github.com: no such host" >&2
+    exit 1
+    """, to: gh)
+
+    let client = GitHubClient(
+        environment: ["PATH": bin.path],
+        homeDirectory: root.appendingPathComponent("home"),
+        homebrewDirectories: []
+    )
+
+    #expect(await client.connection() == .unavailable)
 }
 
 @Test func findsGhInLocalBinWhenPathIsMinimal() async throws {

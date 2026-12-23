@@ -142,28 +142,41 @@ public final class SettingsModel {
         }
     }
 
+    public struct GitHubSetup: Equatable, Sendable {
+        public let guidance: String
+        public let command: String?
+
+        public init(guidance: String, command: String?) {
+            self.guidance = guidance
+            self.command = command
+        }
+    }
+
     public func refreshGitHub() async {
         isCheckingGitHub = true
         githubConnection = await github.connection()
         isCheckingGitHub = false
     }
 
-    public var githubGuidance: String? {
+    public var githubSetup: GitHubSetup? {
         switch githubConnection {
         case .notInstalled:
-            return translate("Install GitHub CLI with `brew install gh`, then check again.")
+            return GitHubSetup(
+                guidance: translate("Install GitHub CLI with `brew install gh`, then check again."),
+                command: "brew install gh"
+            )
         case .notLoggedIn:
-            return translate("Run `gh auth login` in a terminal, then check again.")
+            return GitHubSetup(
+                guidance: translate("Run `gh auth login` in a terminal, then check again."),
+                command: "gh auth login"
+            )
+        case .unavailable:
+            return GitHubSetup(
+                guidance: translate("Could not reach GitHub. Check your network connection and try again."),
+                command: nil
+            )
         case .connected, .none:
             return nil
-        }
-    }
-
-    public var githubSetupCommand: String? {
-        switch githubConnection {
-        case .notInstalled: return "brew install gh"
-        case .notLoggedIn: return "gh auth login"
-        case .connected, .none: return nil
         }
     }
 

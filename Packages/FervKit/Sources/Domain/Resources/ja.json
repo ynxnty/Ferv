@@ -263,5 +263,7 @@
  "Connect to GitHub with the logged-in gh CLI.": "ログイン済みの gh CLI で GitHub に接続します。",
  "Connected to GitHub as @{{username}}": "GitHub に @{{username}} で接続済み",
  "Install GitHub CLI with `brew install gh`, then check again.": "GitHub CLI を `brew install gh` でインストールしてから再確認してください。",
- "Run `gh auth login` in a terminal, then check again.": "ターミナルで `gh auth login` を実行してから再確認してください。"
+ "Run `gh auth login` in a terminal, then check again.": "ターミナルで `gh auth login` を実行してから再確認してください。",
+ "Could not reach GitHub. Check your network connection and try again.": "GitHubに接続できませんでした。ネットワーク接続を確認して再試行してください。",
+ "Unavailable": "利用不可"
 }

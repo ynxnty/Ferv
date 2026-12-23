@@ -2,6 +2,8 @@
 public enum GitHubConnectionState: Equatable, Sendable {
     case notInstalled
     case notLoggedIn
+    /// `gh` is installed and may be logged in, but checking the account failed (for example offline).
+    case unavailable
     case connected(username: String)
 }
 
