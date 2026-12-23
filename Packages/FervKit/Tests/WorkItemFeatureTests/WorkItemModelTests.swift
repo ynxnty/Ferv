@@ -392,3 +392,32 @@ private func makeDetail(number: Int, repository: String = "acme/web", title: Str
     await fake.releaseBlockedFetch()
     await first.value
 }
+
+@MainActor
+@Test func sameNumberInAnotherRepositoryIsNeverMixedIn() async {
+    let cache = InMemoryWorkItemCache()
+    cache.saveSummaries([makeSummary(number: 4, repository: "acme/web", title: "Web")], for: "acme/web")
+    cache.saveSummaries([makeSummary(number: 4, repository: "acme/api", title: "API")], for: "acme/api")
+    let model = WorkItemModel(github: FakeGitHub(itemsResult: .failure(.offline)), cache: cache)
+
+    model.setActiveRepository(Repository(fullName: "acme/web", localPath: "/tmp/web"))
+    await model.openItem(WorkItemID(repository: "acme/web", number: 4))
+    model.setActiveRepository(Repository(fullName: "acme/api", localPath: "/tmp/api"))
+
+    #expect(model.filteredItems.map(\.title) == ["API"])
+    #expect(model.selectedItemID == nil)
+}
+
+@MainActor
+@Test func openCountsAndTimesFollowTheDisplayedRepository() {
+    let cache = InMemoryWorkItemCache()
+    cache.saveSummaries([makeSummary(number: 1), makeSummary(number: 2)], for: "acme/web")
+    let model = WorkItemModel(
+        github: FakeGitHub(), cache: cache, language: .ja, now: { Date(timeIntervalSince1970: 7_300) }
+    )
+    model.setActiveRepository(Repository(fullName: "acme/web", localPath: "/tmp/web"))
+
+    #expect(model.openCount(.issue) == 2)
+    #expect(model.openCount(.pullRequest) == 0)
+    #expect(model.relativeTime(Date(timeIntervalSince1970: 100)) == "2 時間前")
+}

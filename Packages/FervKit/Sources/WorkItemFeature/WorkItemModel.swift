@@ -19,6 +19,9 @@ public enum WorkItemSyncTrigger: Equatable, Sendable {
 public final class WorkItemModel {
     public var language: Language
 
+    /// What the list shows. The kind also drives the board.
+    public var filter = WorkItemFilter()
+
     public private(set) var activeRepository: Repository?
     public private(set) var summaries: [WorkItemSummary] = []
     public private(set) var selectedItemID: WorkItemID?
@@ -59,6 +62,20 @@ public final class WorkItemModel {
         if isSyncing { return translate("Syncing…") }
         guard let lastSyncedAt else { return translate("Never synced") }
         return translate("Last synced {{time}}", ["time": Self.timestampString(lastSyncedAt)])
+    }
+
+    /// The items of the active repository that match the current filter.
+    public var filteredItems: [WorkItemSummary] { filter.apply(to: summaries) }
+
+    public func openCount(_ kind: WorkItemKind) -> Int {
+        summaries.count { $0.kind == kind && $0.state.isOpen }
+    }
+
+    /// A short time such as "2 hours ago" in the display language.
+    public func relativeTime(_ date: Date) -> String {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.locale = Locale(identifier: language.rawValue)
+        return formatter.localizedString(for: min(date, now()), relativeTo: now())
     }
 
     public func translate(_ text: String, _ vars: [String: CustomStringConvertible] = [:]) -> String {

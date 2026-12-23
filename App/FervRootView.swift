@@ -13,13 +13,20 @@ struct FervRootView: View {
 
     var body: some View {
         NavigationSplitView {
-            RepositorySidebar()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    RepositorySidebarSection()
+                    WorkItemSidebarSection()
+                }
+                .padding(10)
+            }
+            .scrollIndicators(.never)
                 .navigationSplitViewColumnWidth(min: 220, ideal: 240, max: 300)
                 .background(Palette.sidebar)
         } detail: {
             ZStack {
                 Palette.appBackground.ignoresSafeArea()
-                WorkItemCachedList()
+                WorkItemSplitView()
             }
         }
         .toolbar {

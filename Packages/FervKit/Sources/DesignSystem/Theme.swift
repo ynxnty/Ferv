@@ -272,6 +272,38 @@ public struct RowButtonStyle: ButtonStyle {
     }
 }
 
+/// A sidebar entry with an icon and a count.
+public struct SidebarRow: View {
+    let icon: String
+    let title: String
+    let count: Int
+    let selected: Bool
+    let action: () -> Void
+
+    public init(icon: String, title: String, count: Int, selected: Bool, action: @escaping () -> Void) {
+        self.icon = icon
+        self.title = title
+        self.count = count
+        self.selected = selected
+        self.action = action
+    }
+
+    public var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: icon).font(.ui(11)).frame(width: 14)
+                Text(title).font(.ui(12, .medium)).lineLimit(1)
+                Spacer()
+                Text("\(count)").font(.mono(11)).foregroundStyle(Palette.textMuted).contentTransition(.numericText())
+            }
+            .foregroundStyle(selected ? Palette.text : Palette.textMuted)
+            .padding(.horizontal, 10)
+            .frame(height: 28)
+        }
+        .buttonStyle(RowButtonStyle(selected: selected))
+    }
+}
+
 struct StyledButton<Content: View>: View {
     let configuration: ButtonStyleConfiguration
     var pressScale: CGFloat = 0.97
