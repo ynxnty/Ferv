@@ -5,6 +5,8 @@ import SwiftUI
 public struct WorkItemSlots {
     /// Blocks at the top of the metadata sidebar.
     public var metadata: @MainActor (WorkItemDetail) -> AnyView = { _ in AnyView(EmptyView()) }
+    /// The agent an item is assigned to, listed with the people. Nil if there is none.
+    public var assignedAgent: @MainActor (WorkItemID) -> AnyView? = { _ in nil }
     /// The state of an item's Session, shown in lists and on the Session tab.
     public var status: @MainActor (WorkItemID) -> AnyView = { _ in AnyView(EmptyView()) }
     /// Buttons next to the title.

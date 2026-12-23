@@ -20,3 +20,8 @@ import Testing
     let result = await ProcessRunner.run("/nonexistent/tool", [])
     #expect(result.launchFailed)
 }
+
+@Test(.timeLimit(.minutes(1))) func aProcessThatNeverEndsIsStopped() async {
+    let result = await ProcessRunner.run("/bin/sleep", ["300"], timeout: .milliseconds(200))
+    #expect(result.exitCode == SIGKILL)
+}

@@ -11,6 +11,7 @@ import WorkItemFeature
 
 @main
 struct FervApp: App {
+    @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
     @State private var settings: SettingsModel
     @State private var repositories: RepositoryModel
     @State private var workItems: WorkItemModel
@@ -38,18 +39,23 @@ struct FervApp: App {
             cache: FileWorkItemCache()
         ))
         _worktrees = State(initialValue: worktrees)
-        _sessions = State(initialValue: SessionModel(
+        let sessions = SessionModel(
             settings: settings.settings,
             worktrees: worktrees,
             git: git,
             agent: agent,
-            draftStore: UserDefaultsSessionDraftStore()
-        ))
+            draftStore: UserDefaultsSessionDraftStore(),
+            recordStore: UserDefaultsSessionRecordStore()
+        )
+        _sessions = State(initialValue: sessions)
+        appDelegate.sessions = sessions
     }
 
     var body: some Scene {
-        WindowGroup("Ferv") {
+        // One window: a terminal can only be shown in one place at a time.
+        Window("Ferv", id: "main") {
             FervRootView()
+                .background(QuitOnClose())
                 .environment(settings)
                 .environment(repositories)
                 .environment(workItems)

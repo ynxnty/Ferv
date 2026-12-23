@@ -140,6 +140,30 @@ private struct Sandbox {
     #expect(try await sandbox.run("log", "-1", "--format=%s", "feat/issue-4") == "Add file")
 }
 
+@Test func commitsOnNoBranchAreReported() async throws {
+    let sandbox = try await Sandbox()
+    defer { sandbox.remove() }
+    let worktree = try await sandbox.client.createWorktree(named: "issue-4", branch: "feat/issue-4", in: sandbox.repository)
+    try await sandbox.run("commit", "-q", "--allow-empty", "-m", "On the branch", at: worktree.path)
+    #expect(try await !sandbox.client.unsavedWork(inWorktree: worktree.path).hasCommitsOutsideBranches)
+
+    try await sandbox.run("checkout", "-q", "--detach", at: worktree.path)
+    try await sandbox.run("commit", "-q", "--allow-empty", "-m", "Lost", at: worktree.path)
+    #expect(try await sandbox.client.unsavedWork(inWorktree: worktree.path).hasCommitsOutsideBranches)
+}
+
+@Test func existingExclusionsAreKeptInAnyEncoding() async throws {
+    let sandbox = try await Sandbox()
+    defer { sandbox.remove() }
+    let file = URL(fileURLWithPath: sandbox.repository.localPath + "/.git/info/exclude")
+    let shiftJIS = Data([0x23, 0x93, 0xFA, 0x96, 0x7B, 0x0A]) + Data("secret.txt".utf8)
+    try shiftJIS.write(to: file)
+
+    _ = try await sandbox.client.createWorktree(named: "issue-4", branch: "feat/issue-4", in: sandbox.repository)
+
+    #expect(try Data(contentsOf: file) == shiftJIS + Data("\n.worktrees/\n".utf8))
+}
+
 @Test func pushedCommitsCountAsSaved() async throws {
     let sandbox = try await Sandbox()
     defer { sandbox.remove() }

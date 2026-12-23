@@ -81,17 +81,34 @@ public protocol TerminalProcess: Sendable {
     func terminate() async
 }
 
+/// A conversation the agent CLI has stored.
+public struct AgentConversation: Equatable, Sendable {
+    public let id: String
+    public let lastActivityAt: Date
+
+    public init(id: String, lastActivityAt: Date) {
+        self.id = id
+        self.lastActivityAt = lastActivityAt
+    }
+}
+
 public struct AgentLaunch: Equatable, Sendable {
+    public enum Start: Equatable, Sendable {
+        case prompt(String)
+        /// Continues a stored conversation. The CLI silently starts a new one if the ID does not exist.
+        case resume(conversationID: String)
+    }
+
     public var profile: CLIProfile
     public var executablePath: String
-    public var prompt: String
+    public var start: Start
     public var directory: String
     public var size: TerminalSize
 
-    public init(profile: CLIProfile, executablePath: String, prompt: String, directory: String, size: TerminalSize) {
+    public init(profile: CLIProfile, executablePath: String, start: Start, directory: String, size: TerminalSize) {
         self.profile = profile
         self.executablePath = executablePath
-        self.prompt = prompt
+        self.start = start
         self.directory = directory
         self.size = size
     }
@@ -101,7 +118,40 @@ public struct AgentLaunch: Equatable, Sendable {
 public protocol AgentRunner: Sendable {
     func locateExecutable(preferredPath: String?) async -> String?
     func start(_ launch: AgentLaunch) throws -> any TerminalProcess
+    /// The conversations stored for a directory, or nil if they cannot be read.
+    func conversations(in directory: String, executablePath: String) async -> [AgentConversation]?
     func signalReader() -> any AgentSignalReader
     /// The keys that answer an approval request in the CLI's own screen.
     func keys(for approval: AgentApproval) -> Data
+}
+
+/// What Ferv remembers about a launched Session after it is no longer running.
+public struct SessionRecord: Codable, Equatable, Sendable, Identifiable {
+    public let itemID: WorkItemID
+    public let kind: WorkItemKind
+    public let profile: CLIProfile
+    public let worktree: SavedWorktree
+    public var startedAt: Date
+    /// The CLI's own ID, known only after it has stored the conversation.
+    public var conversationID: String?
+
+    public init(
+        itemID: WorkItemID, kind: WorkItemKind, profile: CLIProfile, worktree: SavedWorktree, startedAt: Date,
+        conversationID: String? = nil
+    ) {
+        self.itemID = itemID
+        self.kind = kind
+        self.profile = profile
+        self.worktree = worktree
+        self.startedAt = startedAt
+        self.conversationID = conversationID
+    }
+
+    public var id: WorkItemID { itemID }
+}
+
+/// Stores and restores launched Sessions.
+public protocol SessionRecordStore {
+    func load() -> [SessionRecord]
+    func save(_ records: [SessionRecord])
 }

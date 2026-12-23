@@ -11,9 +11,35 @@ extension AgentClient: AgentRunner {
         }
     }
 
+    public func conversations(in directory: String, executablePath: String) async -> [AgentConversation]? {
+        struct Entry: Decodable {
+            let id: String
+            let last_activity_at: Double
+        }
+        let output = await ProcessRunner.run(
+            executablePath, ["list", "--format", "json", "--process-model", "in-process"], directory: directory,
+            timeout: .seconds(5)
+        )
+        guard output.exitCode == 0,
+              let entries = try? JSONDecoder().decode([Entry].self, from: Data(output.standardOutput.utf8)) else { return nil }
+        return entries.map { AgentConversation(id: $0.id, lastActivityAt: Date(timeIntervalSince1970: $0.last_activity_at)) }
+    }
+
     public func start(_ launch: AgentLaunch) throws -> any TerminalProcess {
-        let promptFile = try writePrompt(launch.prompt)
-        let command = command(for: launch.profile, promptFile: promptFile.path, executablePath: launch.executablePath)
+        let promptFile: URL?
+        let command: AgentCommand
+        switch launch.start {
+        case .prompt(let prompt):
+            let file = try writePrompt(prompt)
+            promptFile = file
+            command = self.command(for: launch.profile, promptFile: file.path, executablePath: launch.executablePath)
+        case .resume(let conversationID):
+            promptFile = nil
+            command = resumeCommand(for: launch.profile, conversationID: conversationID, executablePath: launch.executablePath)
+        }
+        let removePromptFile: @Sendable () -> Void = {
+            if let promptFile { try? FileManager.default.removeItem(at: promptFile) }
+        }
         do {
             // Apps opened from Finder have a minimal PATH. A login shell gives the agent the user's own.
             return try PseudoTerminal(
@@ -22,12 +48,29 @@ extension AgentClient: AgentRunner {
                 environment: terminalEnvironment,
                 directory: launch.directory,
                 size: launch.size,
-                onExit: { try? FileManager.default.removeItem(at: promptFile) }
+                onExit: removePromptFile
             )
         } catch {
-            try? FileManager.default.removeItem(at: promptFile)
+            removePromptFile()
             throw error
         }
+    }
+
+    /// The profile's command without the prompt, which the conversation already contains.
+    public func resumeCommand(for profile: CLIProfile, conversationID: String, executablePath: String?) -> AgentCommand {
+        let marker = "\u{0}"
+        var command = command(for: profile, promptFile: marker, executablePath: executablePath)
+        var arguments: [String] = []
+        for argument in command.arguments {
+            if argument == marker {
+                // `--prompt-file {{prompt_file}}`: the option goes as well.
+                if arguments.last?.hasPrefix("-") == true { arguments.removeLast() }
+            } else if !argument.contains(marker) {
+                arguments.append(argument)
+            }
+        }
+        command = AgentCommand(executable: command.executable, arguments: arguments + ["--resume", conversationID])
+        return command
     }
 
     /// Prompts can contain private issue text, so only the user may read the file.

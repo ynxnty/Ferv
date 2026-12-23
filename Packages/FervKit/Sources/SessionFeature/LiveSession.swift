@@ -15,8 +15,10 @@ public final class LiveSession: Identifiable {
 
     public private(set) var status = SessionStatus.unknown
     public private(set) var exit: TerminalExit?
-    /// Whether Return still selects "Allow" in the CLI's approval screen.
+    /// Whether an approval request is open and the user has not touched the terminal since it appeared.
     public private(set) var canApprove = false
+    /// Whether an approval request is open that has not been answered with a button.
+    public private(set) var canDeny = false
     public private(set) var isEnding = false
 
     let screen = TerminalScreen()
@@ -25,16 +27,13 @@ public final class LiveSession: Identifiable {
     private var signals: any AgentSignalReader
     @ObservationIgnored private var statusObservers: [(SessionStatus) -> Void] = []
 
-    init(
-        id: UUID = UUID(), itemID: WorkItemID, kind: WorkItemKind, profile: CLIProfile, worktree: SavedWorktree,
-        startedAt: Date, process: any TerminalProcess, agent: any AgentRunner
-    ) {
-        self.id = id
-        self.itemID = itemID
-        self.kind = kind
-        self.profile = profile
-        self.worktree = worktree
-        self.startedAt = startedAt
+    init(record: SessionRecord, process: any TerminalProcess, agent: any AgentRunner) {
+        id = UUID()
+        itemID = record.itemID
+        kind = record.kind
+        profile = record.profile
+        worktree = record.worktree
+        startedAt = record.startedAt
         self.process = process
         self.agent = agent
         signals = agent.signalReader()
@@ -49,8 +48,8 @@ public final class LiveSession: Identifiable {
     /// Whether the CLI is still running.
     public var isLive: Bool { status != .stopped }
 
-    /// Whether ending the CLI now would interrupt work.
-    public var isBusy: Bool { [.running, .waitingForApproval, .waitingForAnswer].contains(status) }
+    /// Whether ending the CLI now could interrupt work. An unknown status counts as work.
+    public var isBusy: Bool { isLive && status != .completed && status != .ready }
 
     /// Whether the CLI ended on its own with an error.
     public var failed: Bool { !isEnding && exit != nil && exit != .code(0) }
@@ -61,9 +60,10 @@ public final class LiveSession: Identifiable {
     }
 
     public func answer(_ approval: AgentApproval) {
-        guard status == .waitingForApproval, approval == .deny || canApprove else { return }
+        guard approval == .approve ? canApprove : canDeny else { return }
         // Another click must not reach whatever the CLI shows next.
         canApprove = false
+        canDeny = false
         process.send(agent.keys(for: approval))
     }
 
@@ -84,7 +84,7 @@ public final class LiveSession: Identifiable {
 
     /// Text typed into the terminal, and the emulator's own reports.
     private func receiveInput(_ input: Data) {
-        // Moving the selection could turn Return into "Bypass mode".
+        // The approving key acts on the current selection, which typing may have moved to another choice.
         if canApprove, !TerminalReport.isReport(input) { canApprove = false }
         process.send(input)
     }
@@ -96,10 +96,12 @@ public final class LiveSession: Identifiable {
             for signal in signals.read(data) {
                 setStatus(status.applying(signal))
                 canApprove = status == .waitingForApproval
+                canDeny = canApprove
             }
         case .exit(let exit):
             self.exit = exit
             canApprove = false
+            canDeny = false
             setStatus(.stopped)
         }
     }

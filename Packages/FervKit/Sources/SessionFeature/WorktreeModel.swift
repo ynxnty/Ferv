@@ -27,6 +27,8 @@ public final class WorktreeModel {
     /// Why the last removal failed, by worktree path.
     public private(set) var removalFailures: [String: String] = [:]
     private var removing: Set<String> = []
+    /// Whether a Session uses the worktree. Set by `SessionModel`.
+    var isInUse: (SavedWorktree) -> Bool = { _ in false }
 
     private let git: any GitWorktrees
     private let store: any WorktreeStore
@@ -57,7 +59,7 @@ public final class WorktreeModel {
     /// The saved worktree that already uses a branch name in the same repository.
     public func worktree(usingBranch branch: String, in repository: Repository) -> SavedWorktree? {
         let branch = branch.trimmingCharacters(in: .whitespaces)
-        return worktrees.first { $0.branch == branch && $0.itemID.repository.lowercased() == repository.id }
+        return worktrees.first { $0.branch == branch && $0.itemID.belongs(to: repository) }
     }
 
     public func create(for item: WorkItemID, named name: String, branch: String, in repository: Repository) async throws -> SavedWorktree {
@@ -77,7 +79,9 @@ public final class WorktreeModel {
             guard let actual = try? await git.worktrees(in: repository) else { continue }
             let branches = Dictionary(actual.map { ($0.path, $0.branch) }, uniquingKeysWith: { first, _ in first })
             worktrees = worktrees.compactMap { saved in
-                guard saved.itemID.repository.lowercased() == repository.id, known.contains(saved.path) else { return saved }
+                // The repository may have been registered again with another clone, which knows nothing about this folder.
+                guard saved.itemID.belongs(to: repository), known.contains(saved.path),
+                      saved.path.hasPrefix(repository.localPath + "/") else { return saved }
                 guard let branch = branches[saved.path] else { return nil }
                 var updated = saved
                 updated.branch = branch ?? saved.branch
@@ -87,7 +91,10 @@ public final class WorktreeModel {
         store.save(worktrees)
     }
 
-    public func isRemoving(_ worktree: SavedWorktree) -> Bool { removing.contains(worktree.path) }
+    /// Whether the worktree is being removed or waits for the user to confirm that.
+    public func isRemoving(_ worktree: SavedWorktree) -> Bool {
+        removing.contains(worktree.path) || pendingRemoval?.worktree.path == worktree.path
+    }
 
     /// Removes a worktree right away if nothing would be lost, and asks for confirmation otherwise.
     public func requestRemoval(of worktree: SavedWorktree, in repository: Repository) async {
@@ -97,12 +104,18 @@ public final class WorktreeModel {
     /// Removes the worktree the user has just confirmed.
     public func confirmRemoval() async {
         guard let pending = pendingRemoval else { return }
+        // Only what the user has seen may be discarded.
+        if let current = try? await git.unsavedWork(inWorktree: pending.worktree.path), current != pending.unsavedWork {
+            pendingRemoval = PendingRemoval(worktree: pending.worktree, repository: pending.repository, unsavedWork: current)
+            return
+        }
+        guard pendingRemoval == pending else { return }
         pendingRemoval = nil
         await remove(pending.worktree, in: pending.repository, discardingUnsavedWork: true)
     }
 
     private func remove(_ worktree: SavedWorktree, in repository: Repository, discardingUnsavedWork: Bool) async {
-        guard removing.insert(worktree.path).inserted else { return }
+        guard !isInUse(worktree), removing.insert(worktree.path).inserted else { return }
         defer { removing.remove(worktree.path) }
         removalFailures[worktree.path] = nil
         do {

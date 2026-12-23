@@ -19,7 +19,7 @@ private struct FakeCLI {
 
     func start(prompt: String = "Do it") throws -> any TerminalProcess {
         try client.start(AgentLaunch(
-            profile: .devinCLI, executablePath: directory.appending(path: "devin").path, prompt: prompt,
+            profile: .devinCLI, executablePath: directory.appending(path: "devin").path, start: .prompt(prompt),
             directory: directory.path, size: TerminalSize(columns: 91, rows: 23)
         ))
     }
@@ -144,4 +144,30 @@ private func run(_ process: any TerminalProcess, when trigger: String? = nil, _ 
     #expect(apply([.working, .done, .idle]) == .completed)
     #expect(apply([.working, .unrecognized("failed")]) == .unknown)
     #expect(SessionStatus.stopped.applying(.working) == .stopped)
+}
+
+@Test func resumingLeavesOutThePrompt() {
+    var profile = CLIProfile.devinCLI
+    let resume = { AgentClient().resumeCommand(for: profile, conversationID: "abc", executablePath: nil).arguments }
+    #expect(resume() == [
+        "--process-model", "in-process", "--model", "swe-2.1", "--permission-mode", "normal", "--resume", "abc",
+    ])
+    profile.argsTemplate = "--prompt-file={{prompt_file}} --model {{model}}"
+    #expect(resume() == ["--process-model", "in-process", "--model", "swe-2.1", "--resume", "abc"])
+}
+
+@Test(.timeLimit(.minutes(1))) func readsTheStoredConversationsOfADirectory() async throws {
+    let cli = try FakeCLI("""
+    [ "$1 $2 $3" = "list --format json" ] || exit 1
+    [ -f broken ] && { echo "not json"; exit 0; }
+    echo "[{\\"id\\":\\"$(basename "$PWD")\\",\\"short_id\\":\\"x\\",\\"last_activity_at\\":1797999376,\\"state\\":null}]"
+    """)
+    defer { cli.remove() }
+    let list = { await cli.client.conversations(in: cli.directory.path, executablePath: cli.directory.appending(path: "devin").path) }
+
+    #expect(await list() == [
+        AgentConversation(id: cli.directory.lastPathComponent, lastActivityAt: Date(timeIntervalSince1970: 1_797_999_376)),
+    ])
+    try Data().write(to: cli.directory.appending(path: "broken"))
+    #expect(await list() == nil)
 }

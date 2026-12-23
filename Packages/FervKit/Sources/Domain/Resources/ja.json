@@ -325,5 +325,17 @@
  "The CLI was ended by the system (signal {{signal}}).": "CLI がシステムによって終了されました(シグナル {{signal}})。",
  "End the session before removing its worktree.": "worktree を削除するには、先にセッションを終了してください。",
  "{{name}} was not found. Check its path in Settings.": "{{name}} が見つかりません。設定でパスを確認してください。",
- "The saved worktree no longer exists. Check the new branch and run again.": "保存済みの worktree がなくなっています。新しいブランチを確認して、もう一度実行してください。"
+ "The saved worktree no longer exists. Check the new branch and run again.": "保存済みの worktree がなくなっています。新しいブランチを確認して、もう一度実行してください。",
+ "Quit Ferv and end its sessions?": "Ferv を終了して、セッションも終了しますか?",
+ "{{count}} sessions are still working. You can resume their conversations the next time you open Ferv.": "作業中のセッションが {{count}} 件あります。会話は、次に Ferv を開いたときに再開できます。",
+ "End sessions and quit": "セッションを終了して Ferv を終了",
+ "Resume conversation": "会話を再開",
+ "The worktree of this session no longer exists.": "このセッションの worktree がなくなっています。",
+ "The CLI's conversations could not be read.": "CLI の会話の一覧を読み取れませんでした。",
+ "The CLI no longer has this conversation. Assign again to start a new one.": "CLI にこの会話が残っていません。新しく始めるには、もう一度割り当ててください。",
+ "New draft": "新しい下書き",
+ "Running session": "実行中のセッション",
+ "The CLI had not stored this conversation yet. Assign again to start a new one.": "この会話は、CLI に保存される前に終了しました。新しく始めるには、もう一度割り当ててください。",
+ "The worktree is being removed.": "この worktree は削除中です。",
+ "Some of these commits are on no branch and will be lost. Create a branch in the worktree to keep them.": "どのブランチにも属さないコミットがあり、失われます。残すには、worktree でブランチを作成してください。"
 }

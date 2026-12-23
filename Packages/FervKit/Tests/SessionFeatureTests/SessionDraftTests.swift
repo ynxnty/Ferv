@@ -25,7 +25,8 @@ private struct Fixture {
 
     init(settings: Settings = Settings()) {
         worktrees = WorktreeModel(git: git, store: InMemoryWorktreeStore())
-        model = SessionModel(settings: settings, worktrees: worktrees, git: git, agent: FakeAgent(), draftStore: store)
+        model = SessionModel(settings: settings, worktrees: worktrees, git: git, agent: FakeAgent(), draftStore: store,
+            recordStore: InMemoryRecordStore())
     }
 
     var draft: SessionDraft? { model.drafts[item] }
@@ -81,10 +82,12 @@ private struct Fixture {
     fixture.model.setBranch("fix/crash", for: item)
     #expect(fixture.draft?.prompt.contains("`fix/crash`") == true)
 
-    fixture.model.setPrompt("On `fix/crash`: fix the crash", for: item)
-    fixture.model.setBranch("", for: item)
-    fixture.model.setBranch("f", for: item)
-    #expect(fixture.draft?.prompt == "On `f`: fix the crash")
+    // Typing passes through names that the user's own text mentions as well.
+    fixture.model.setPrompt("On `fix/crash`, rebase onto `main`", for: item)
+    for name in ["", "main", "main-fix"] { fixture.model.setBranch(name, for: item) }
+    #expect(fixture.draft?.prompt == "On `fix/crash`, rebase onto `main`")
+    fixture.model.finishBranch(for: item)
+    #expect(fixture.draft?.prompt == "On `main-fix`, rebase onto `main`")
 }
 
 @MainActor
@@ -138,7 +141,7 @@ private struct Fixture {
 
     let restarted = SessionModel(
         settings: Settings(language: .ja), worktrees: fixture.worktrees, git: fixture.git,
-        agent: FakeAgent(), draftStore: fixture.store
+        agent: FakeAgent(), draftStore: fixture.store, recordStore: InMemoryRecordStore()
     )
     #expect(restarted.drafts[item]?.prompt == "Kept")
 

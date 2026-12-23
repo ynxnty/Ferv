@@ -10,6 +10,7 @@ struct DraftComposer: View {
     let repository: Repository
     let openSettings: () -> Void
     @State private var presetToConfirm: PresetID?
+    @FocusState private var branchFocused: Bool
 
     var body: some View {
         let blocker = model.runBlocker(for: draft, in: repository)
@@ -69,8 +70,19 @@ struct DraftComposer: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 SectionLabel(text: model.translate("Saved Worktree Detected"))
-                Text(verbatim: "\(saved.path) (\(saved.branch))")
-                    .font(.mono(10)).foregroundStyle(Palette.textMuted).lineLimit(1).truncationMode(.middle)
+                let all = worktrees.saved(for: draft.itemID)
+                if all.count > 1, draft.reusedWorktreePath != nil {
+                    Picker("", selection: Binding(
+                        get: { saved.path },
+                        set: { path in model.reuseWorktree(all.first { $0.path == path }, for: draft.itemID, in: repository) }
+                    )) {
+                        ForEach(all) { Text(verbatim: $0.branch).tag($0.path) }
+                    }
+                    .labelsHidden().controlSize(.small).fixedSize()
+                } else {
+                    Text(verbatim: "\(saved.path) (\(saved.branch))")
+                        .font(.mono(10)).foregroundStyle(Palette.textMuted).lineLimit(1).truncationMode(.middle)
+                }
             }
             Spacer()
             PillSegment(
@@ -123,6 +135,8 @@ struct DraftComposer: View {
         return VStack(alignment: .leading, spacing: 4) {
             SectionLabel(text: model.translate(reused ? "Existing Branch" : "New Branch")).frame(height: 16)
             TextField("", text: Binding(get: { draft.branch }, set: { model.setBranch($0, for: draft.itemID) }))
+                .focused($branchFocused)
+                .onChange(of: branchFocused) { _, focused in if !focused { model.finishBranch(for: draft.itemID) } }
                 .disabled(reused)
                 .fieldStyle(mono: true, height: 26, invalid: invalid, readOnly: reused)
         }
@@ -166,7 +180,7 @@ struct DraftComposer: View {
 
     private func footer(_ blocker: SessionModel.RunBlocker?) -> some View {
         HStack(spacing: 12) {
-            Button(model.translate(model.sessions[draft.itemID] == nil ? "Discard" : "Cancel")) { model.discardDraft(draft.itemID) }
+            Button(model.translate(model.status(of: draft.itemID) == nil ? "Discard" : "Cancel")) { model.discardDraft(draft.itemID) }
                 .buttonStyle(SecondaryButtonStyle())
             Spacer()
             if let problem = blocker.map({ model.message(for: $0, branch: draft.branch) }) ?? model.launchFailures[draft.itemID] {

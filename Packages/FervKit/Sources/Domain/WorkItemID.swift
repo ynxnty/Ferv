@@ -8,4 +8,6 @@ public struct WorkItemID: Hashable, Codable, Sendable {
         self.repository = repository
         self.number = number
     }
+
+    public func belongs(to other: Repository) -> Bool { repository.lowercased() == other.id }
 }

@@ -4,7 +4,8 @@ import SessionFeature
 import Testing
 
 final class InMemoryWorktreeStore: WorktreeStore {
-    var worktrees: [SavedWorktree] = []
+    var worktrees: [SavedWorktree]
+    init(_ worktrees: [SavedWorktree] = []) { self.worktrees = worktrees }
     func load() -> [SavedWorktree] { worktrees }
     func save(_ worktrees: [SavedWorktree]) { self.worktrees = worktrees }
 }
@@ -123,4 +124,32 @@ let item = WorkItemID(repository: "acme/web", number: 4)
 
     await model.requestRemoval(of: model.worktrees[0], in: web)
     #expect(model.removalFailures[kept.path] == "disk is not mounted")
+}
+
+@MainActor
+@Test func onlyWorkTheUserHasSeenIsDiscarded() async throws {
+    let git = FakeWorktrees()
+    let model = WorktreeModel(git: git, store: InMemoryWorktreeStore())
+    let saved = try await model.create(for: item, named: "issue-4", branch: "feat/issue-4", in: web)
+    await git.set(unsaved: UnsavedWork(uncommittedFiles: ["a.swift"]), at: saved.path)
+    await model.requestRemoval(of: saved, in: web)
+
+    let more = UnsavedWork(uncommittedFiles: ["a.swift", "b.swift"])
+    await git.set(unsaved: more, at: saved.path)
+    await model.confirmRemoval()
+    #expect(await git.discarded.isEmpty)
+    #expect(model.pendingRemoval?.unsavedWork == more)
+
+    await model.confirmRemoval()
+    #expect(await git.discarded == [true])
+}
+
+@MainActor
+@Test func registeringAnotherCloneKeepsWorktreesOfTheOldOne() async throws {
+    let model = WorktreeModel(git: FakeWorktrees(), store: InMemoryWorktreeStore())
+    let saved = try await model.create(for: item, named: "issue-4", branch: "feat/issue-4", in: web)
+
+    let other = WorktreeModel(git: FakeWorktrees(), store: InMemoryWorktreeStore(model.worktrees))
+    await other.reconcile(with: [Repository(fullName: "acme/web", localPath: "/tmp/another-clone")])
+    #expect(other.worktrees == [saved])
 }
